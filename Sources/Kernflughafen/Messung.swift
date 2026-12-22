@@ -153,6 +153,8 @@ actor Messung {
         guard !anordnungen.isEmpty else { return }
         let lebende = Set(ausweise.values)
         hinten = hinten.filter { lebende.contains($0.key) }
+        // Traf die Bremse einen Prozess mitten im Start, ging sie verloren.
+        Set(hinten.keys).subtracting(Ausweis.gebremste()).forEach { $0.stelle(hinten: true) }
         for (pid, ausweis) in ausweise where hinten[ausweis] == nil && ids[pid]?.gruppe != .macos && ausweis.pid != getpid() {
             var ahn: Int? = pid
             // Wiederverwendete PIDs können einen Kreis bilden, deshalb die Grenze.

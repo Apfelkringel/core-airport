@@ -423,6 +423,7 @@ private struct Darsteller {
     private struct Rolle {
         let gruppe: Gruppe
         let pfad: String
+        var befehl = ""
         var auftrag: String?
         let exemplare: Int, wollenRechnen: Int, kerne: Double, speicherGB: Double, minuten: Double, heute: Double
     }
@@ -430,15 +431,15 @@ private struct Darsteller {
     private static let laden = Gruppe.vorhaben("web-shop"), app = Gruppe.vorhaben("ios-app"), schnittstelle = Gruppe.vorhaben("payments-api")
     private static let rollen = [
         Rolle(gruppe: .geister, pfad: "/Applications/Google Chrome.app", exemplare: 3, wollenRechnen: 6, kerne: 1.4, speicherGB: 2.6, minuten: 312, heute: 4.6),
-        Rolle(gruppe: laden, pfad: "/x/python3", exemplare: 8, wollenRechnen: 7, kerne: 1.4, speicherGB: 1.8, minuten: 6.5, heute: 3.4),
+        Rolle(gruppe: laden, pfad: "/x/python3", befehl: "python3 -m pytest", exemplare: 8, wollenRechnen: 7, kerne: 1.4, speicherGB: 1.8, minuten: 6.5, heute: 3.4),
         Rolle(gruppe: laden, pfad: "/x/claude", auftrag: "checkout-redesign", exemplare: 2, wollenRechnen: 3, kerne: 0.6, speicherGB: 1.3, minuten: 47, heute: 2.1),
-        Rolle(gruppe: laden, pfad: "/x/node", exemplare: 4, wollenRechnen: 5, kerne: 0.8, speicherGB: 0.9, minuten: 6, heute: 1.3),
+        Rolle(gruppe: laden, pfad: "/x/node", befehl: "node node_modules/vite/bin/vite.js", exemplare: 4, wollenRechnen: 5, kerne: 0.8, speicherGB: 0.9, minuten: 6, heute: 1.3),
         Rolle(gruppe: laden, pfad: "/Applications/Google Chrome.app", exemplare: 2, wollenRechnen: 4, kerne: 0.5, speicherGB: 1.2, minuten: 5, heute: 0.7),
         Rolle(gruppe: laden, pfad: "/x/postgres", exemplare: 1, wollenRechnen: 1, kerne: 0.1, speicherGB: 0.2, minuten: 6, heute: 0.2),
         Rolle(gruppe: app, pfad: "/x/swift", exemplare: 5, wollenRechnen: 7, kerne: 1.3, speicherGB: 2.1, minuten: 2.5, heute: 2.8),
         Rolle(gruppe: app, pfad: "/x/claude", auftrag: "dark-mode", exemplare: 1, wollenRechnen: 2, kerne: 0.3, speicherGB: 0.7, minuten: 31, heute: 0.8),
         Rolle(gruppe: app, pfad: "/x/git", exemplare: 1, wollenRechnen: 1, kerne: 0.1, speicherGB: 0.1, minuten: 1, heute: 0.1),
-        Rolle(gruppe: schnittstelle, pfad: "/x/node", exemplare: 6, wollenRechnen: 6, kerne: 0.8, speicherGB: 1.6, minuten: 4, heute: 1.6),
+        Rolle(gruppe: schnittstelle, pfad: "/x/node", befehl: "node --test", exemplare: 6, wollenRechnen: 6, kerne: 0.8, speicherGB: 1.6, minuten: 4, heute: 1.6),
         Rolle(gruppe: schnittstelle, pfad: "/x/codex", auftrag: "retry-logic", exemplare: 1, wollenRechnen: 2, kerne: 0.3, speicherGB: 0.5, minuten: 22, heute: 0.5),
         Rolle(gruppe: .app("Google Chrome"), pfad: "/Applications/Google Chrome.app", exemplare: 1, wollenRechnen: 6, kerne: 0.7, speicherGB: 3.8, minuten: 1700, heute: 2.4),
         Rolle(gruppe: .macos, pfad: "/usr/libexec/mds", exemplare: 4, wollenRechnen: 3, kerne: 0.4, speicherGB: 0.4, minuten: 2600, heute: 1.1),
@@ -456,7 +457,7 @@ private struct Darsteller {
         var posten: [Posten] = [], heute: [Posten.ID: Double] = [:]
         for (nummer, rolle) in Self.rollen.enumerated() where (geisterLaufen || rolle.gruppe != .geister) && rolle.minuten > vorMinuten {
             let istHinten = hinten && rolle.gruppe == Self.laden
-            var eintrag = Posten(Posten.ID(gruppe: rolle.gruppe, programm: Programm(pfad: rolle.pfad), ort: rolle.auftrag))
+            var eintrag = Posten(Posten.ID(gruppe: rolle.gruppe, programm: Programm(pfad: rolle.pfad, befehl: rolle.befehl), ort: rolle.auftrag))
             eintrag.exemplare = rolle.exemplare
             eintrag.wollenRechnen = max(1, rolle.wollenRechnen + Int((schwankung() * 2.98).rounded(.down)) - 1)
             eintrag.kerne = rolle.kerne * (0.88 + schwankung() * 0.24) * (istHinten ? 0.6 : hinten || !geisterLaufen ? 1.2 : 1)

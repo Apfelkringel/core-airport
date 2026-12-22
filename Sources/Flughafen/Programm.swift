@@ -58,6 +58,11 @@ public struct Programm: Hashable, Codable, Sendable {
             ? Programm(name: wort(de: "Testbrowser", en: "Test browser"), logos: logos) : nil
     }
 
+    public init(pfad: String, befehl: String) {
+        let programm = Programm(pfad: pfad)
+        self = programm.istInterpreter ? programm.ausfuehrend(befehl) ?? programm : programm
+    }
+
     var istInterpreter: Bool { skript == nil && ["Python", "Node.js", "Bun", "Deno", "Ruby", "PHP", "Java"].contains(name) }
 
     /// Bei Interpretern: dasselbe Logo, aber der Name sagt, was darin läuft. `nil`, wenn die Befehlszeile nichts hergibt.

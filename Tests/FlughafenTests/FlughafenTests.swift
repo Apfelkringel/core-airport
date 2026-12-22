@@ -420,10 +420,11 @@ func ordnerSagtWoranGearbeitetWird(pfad: String, vorhaben: String?, auftrag: Str
     let shell = Process(), eingabe = Pipe(), ausgabe = Pipe()
     shell.executableURL = URL(filePath: "/bin/sh")
     // Je Eingabezeile ein Kind, das seinen Elternprozess verliert.
-    shell.arguments = ["-c", "while read x; do (sleep 300 >/dev/null 2>&1 & echo $!); done"]
+    shell.arguments = ["-c", "echo bereit; while read x; do (sleep 300 >/dev/null 2>&1 & echo $!); done"]
     shell.standardInput = eingabe
     shell.standardOutput = ausgabe
     try shell.run()
+    _ = ausgabe.fileHandleForReading.availableData
     func neuesKind() throws -> Ausweis {
         try eingabe.fileHandleForWriting.write(contentsOf: Data("x\n".utf8))
         let zeile = String(decoding: ausgabe.fileHandleForReading.availableData, as: UTF8.self)
@@ -456,8 +457,12 @@ func ordnerSagtWoranGearbeitetWird(pfad: String, vorhaben: String?, auftrag: Str
     var auftrag = posten(.vorhaben("bremsprobe"), "/bin/sh")
     auftrag.eigene = [try #require(Ausweis(pid: Int(shell.processIdentifier)))]
     let messung = Messung()
+    _ = await messung.messen()
 
     await messung.schickeNachHinten([auftrag])
+    auftrag.eigene.forEach { $0.stelle(hinten: false) }
+    _ = await messung.messen()
+    #expect(Ausweis.gebremste().isSuperset(of: auftrag.eigene), "Eine verlorene Bremse stellt die nächste Messung nach")
     _ = try launchctl("submit", "-l", dienst, "--", "/bin/sleep", "300")
     let spaeter = try #require(Int(launchctl("list").split(separator: "\n").first { $0.hasSuffix(dienst) }?.split(separator: "\t").first ?? "").flatMap { Ausweis(pid: $0) })
     // launchd startet erst einen Vermittler, der sich in das Programm verwandelt. Eine Bremse davor ginge verloren.
