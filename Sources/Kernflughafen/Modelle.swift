@@ -65,7 +65,7 @@ enum Modelle {
     static func lage(_ flugzeug: Flugzeug) -> Int { Int((flugzeug.kurs * 11 + flugzeug.neigung * 3).rounded()) }
     static let tor = Bogen(bild: lade("tor.png"), zelle: CGSize(width: 52, height: 84), fuss: CGPoint(x: 26, y: 78))
     static let baender = Bogen(bild: lade("baender.png"), zelle: CGSize(width: 160, height: 100), fuss: CGPoint(x: 24, y: 32), spalten: 3, zeilen: Hallenplan.bahnen)
-    static let schilder = Bogen(bild: lade("schilder.png"), zelle: CGSize(width: 130, height: 64), fuss: CGPoint(x: 65, y: 54), spalten: 4, zeilen: 2)
+    static let schilder = Bogen(bild: lade("schilder.png"), zelle: CGSize(width: 156, height: 84), fuss: CGPoint(x: 78, y: 74), spalten: 4, zeilen: 2)
 
     private static let geister = reisende("geister")
     private static let menschen = (0..<Hallenplan.bahnen).map { reisende("\($0)") }

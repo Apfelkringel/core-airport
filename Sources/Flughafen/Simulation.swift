@@ -10,6 +10,8 @@ public struct Simulation {
         var phase = Flugzeug.Phase.unterwegs
         public internal(set) var verbrauch = 0.0
         var hinten = 0.0
+        /// Fast alles in der Bahn darf nur auf die langsamen Kerne.
+        public internal(set) var stehtHinten = false
         var mischung: [Programm: Double] = [:]
         var fleissigstes: Programm?
         var speicherJeProzess: [Programm: Double] = [:]
@@ -32,7 +34,8 @@ public struct Simulation {
         var anzahl: Int { schlange.count + rueckkehrer.count + draussen + amSchalter }
         var istVoll: Bool { schlange.count + rueckkehrer.count >= Hallenplan.plaetze }
 
-        public var ohnePlatz: Int { istVoll ? draussen : 0 }
+        /// Rückt vorn jemand auf, ist hinten kurz ein Platz frei. Deshalb gilt eine Bahn schon knapp davor als voll.
+        public var ohnePlatz: Int { schlange.count + rueckkehrer.count >= Hallenplan.plaetze - 2 ? draussen : 0 }
     }
 
     public struct Schalter: Sendable {
@@ -102,6 +105,7 @@ public struct Simulation {
                 bahnen[i].mischung = [:]
                 bahnen[i].verbrauch = 0
                 bahnen[i].hinten = 0
+                bahnen[i].stehtHinten = false
                 bahnen[i].zaehle(neu: true)
                 continue
             }
@@ -116,6 +120,7 @@ public struct Simulation {
             bahnen[i].zaehle(neu: neu || ohneZuschauer)
             let anteilHinten = posten.verbrauch > 0 ? posten.filter(\.stehtHinten).verbrauch / posten.verbrauch : 0
             bahnen[i].hinten = stand.sparkerne > 0 ? bahnen[i].verbrauch * anteilHinten : 0
+            if posten.verbrauch > 0 { bahnen[i].stehtHinten = stand.sparkerne > 0 && anteilHinten > (bahnen[i].stehtHinten ? 0.6 : 0.9) }
         }
         if neu {
             schalter = stand.auslastung.enumerated().map { Schalter(auslastung: $1, istLangsam: $0 < stand.sparkerne, freiAb: 0) }

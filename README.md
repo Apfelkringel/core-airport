@@ -5,8 +5,9 @@
 When your Mac is slow, this app shows which programs are queueing for the processor. The desks are the CPU cores. The travellers are processes that want to run, with the program's logo as a head and the colour of the project they belong to.
 
 - There is a lane for each project folder or app that is busy, and one for macOS. When a project is done, its plane takes off and the next biggest one gets the lane.
+- The display in front of each lane shows how many processes are waiting, who they are, and how many of your cores they get. If the lane is full, the last rope shows how many are still behind it.
 - "again" means the time slice is over and the process goes back in line. Finished processes leave through the gate.
-- 🐢 marks the efficiency cores, 🐇 the performance cores.
+- 🐢 marks the efficiency cores, 🐇 the performance cores. A 🐢 on a lane's display means it may only use the efficiency cores.
 - Processes with a suitcase 🧳 use at least 0.5 GB of memory. The suitcase grows with the memory.
 - It gets dark outside when it gets dark where you are.
 

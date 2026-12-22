@@ -122,7 +122,7 @@ final class HallenAnsicht: NSView {
         vorfeld.ebenen.forEach(welt.addSublayer)
         self.vorfeld = vorfeld
         schalter = simulation.schalter.enumerated().map { SchalterEbene(nummer: $0, von: simulation.schalter.count, istLangsam: $1.istLangsam) }
-        bahnen = (0..<Hallenplan.bahnen).map { BahnEbene($0) }
+        bahnen = (0..<Hallenplan.bahnen).map { BahnEbene($0, kerne: simulation.schalter.count) }
         (schalter.flatMap(\.ebenen) + bahnen.flatMap(\.ebenen)).forEach(welt.addSublayer)
         welt.addSublayer(namensschild)
         schaerfeTexte(welt)
@@ -163,8 +163,6 @@ final class HallenAnsicht: NSView {
         beleuchtet = licht
         raum.forEach { $0.beleuchte(licht) }
         vorfeld?.beleuchte(licht)
-        let bodenIstDunkel = licht.nacht > 0.5 || istDunkel
-        bahnen.forEach { $0.schreibe(in: bodenIstDunkel ? .white : Farben.tinte) }
     }
 
     func beschrifte(_ simulation: Simulation) {

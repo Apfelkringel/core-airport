@@ -294,27 +294,31 @@ def baender(ziel, proben):
 
 # --- Schilder ---------------------------------------------------------------
 
-SCHILD = (130, 64)
+SCHILD = (156, 84)
+SCHILDFUSS = (78, 74)
 
 
 def schilder(ziel, proben):
-    """Sieben Aufsteller für die Bahnen, danach das Wandschild der Schalter. Die Schrift setzt die App."""
+    """Sieben Anzeigetafeln für die Bahnen, links das Feld für die Zahl. Danach das Wandschild der Schalter. Die Schrift setzt die App."""
     neu(strahl=(0.12, 0.27, -1))
     schattenboden()
-    s = {"glas": stoff("Glas", 0x0D1119, 0.7), "rahmen": stoff("Rahmen", 0xD9B271, 0.28, metall=0.9)}
+    s = {"glas": stoff("Glas", 0x0D1119, 0.7), "rahmen": stoff("Rahmen", 0xD9B271, 0.28, metall=0.9), "gehaeuse": stoff("Gehäuse", 0x3A414D, 0.35, metall=0.6)}
     for i, wert in enumerate(BAHNEN):
-        g = gruppe(i % 4 * SCHILD[0] + 65, i // 4 * SCHILD[1] + 54)
-        t = gelenk((0, 0, 1), (-math.radians(24), 0, 0), g)
-        quader(s["rahmen"], (0, 1.6, 23.5), (114, 3, 49), t, 1.5)
-        quader(s["glas"], (0, -0.4, 13.4), (111, 2.4, 25.8), t, 1.1)
-        quader(stoff(f"Bahn{i}", wert, 0.4, lack=0.4), (0, -0.6, 36.4), (111, 2.8, 20.4), t, 1.1)
-    g = gruppe(3 * SCHILD[0] + 65, SCHILD[1] + 54)
+        g = gruppe(i % 4 * SCHILD[0] + SCHILDFUSS[0], i // 4 * SCHILD[1] + SCHILDFUSS[1])
+        for seite in (-1, 1):
+            walze(s["rahmen"], (seite * 48, 3, 1), 6, 2, g)
+            walze(s["rahmen"], (seite * 48, 3, 4), 1.8, 7, g)
+        t = gelenk((0, 0, 4), (-math.radians(24), 0, 0), g)
+        quader(s["gehaeuse"], (0, 1.6, 31.5), (142, 4, 63), t, 1.9)
+        quader(s["glas"], (22.4, -0.6, 31.5), (93.6, 2.4, 59), t, 1.1)
+        quader(stoff(f"Bahn{i}", wert, 0.4, lack=0.4), (-47, -1, 31.5), (43.6, 3.2, 59), t, 1.4)
+    g = gruppe(3 * SCHILD[0] + SCHILDFUSS[0], SCHILD[1] + SCHILDFUSS[1])
     t = gelenk((0, 0, 0), (-math.radians(24), 0, 0), g)
     for teil in (quader(s["rahmen"], (0, 1.6, 15), (92, 3, 29), t, 2.4), quader(s["glas"], (0, -0.6, 15), (89, 2.6, 26), t, 2.3)):
         # Hängt an der Wand, also ohne Schatten auf dem Boden.
         teil.visible_shadow = False
     rendere(ziel / "schilder.png", 4 * SCHILD[0], 2 * SCHILD[1], 3, proben)
-    saeume(ziel / "schilder.png", *SCHILD, rand=8)
+    saeume(ziel / "schilder.png", *SCHILD, rand=5)
 
 
 if __name__ == "__main__":

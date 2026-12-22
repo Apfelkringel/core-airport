@@ -128,6 +128,7 @@ private func kreuzt(_ a: (CGPoint, CGPoint), _ b: (CGPoint, CGPoint)) -> Bool {
     }
     #expect(gaeste[true, default: 0] > 1000)
     #expect(gaeste[false] == nil)
+    #expect(simulation.bahnen.filter(\.stehtHinten).map(\.gruppe) == [laden], "Nur diese Tafel zeigt die Schildkröte")
 }
 
 @Test(arguments: [("2026-12-22T11:00:00Z", 0.0, 0.0), ("2026-12-22T15:10:00Z", 1, 0), ("2026-12-22T18:00:00Z", 1, 1), ("2026-06-21T17:00:00Z", 0, 0), ("2026-06-21T22:00:00Z", 1, 1)])

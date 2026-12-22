@@ -3,22 +3,40 @@ import Flughafen
 
 @MainActor
 final class Beschriftung: CATextLayer {
+    private let dicke: NSFont.Weight
+
     init(_ rahmen: CGRect, groesse: CGFloat, dicke: NSFont.Weight, farbe: NSColor, ausrichtung: CATextLayerAlignmentMode = .left) {
+        self.dicke = dicke
         super.init()
         frame = rahmen
-        font = NSFont.monospacedDigitSystemFont(ofSize: groesse, weight: dicke)
-        fontSize = groesse
+        stelle(groesse)
         foregroundColor = farbe.cgColor
         alignmentMode = ausrichtung
     }
 
-    override init(layer: Any) { super.init(layer: layer) }
+    override init(layer: Any) {
+        dicke = (layer as! Beschriftung).dicke
+        super.init(layer: layer)
+    }
+
     required init?(coder: NSCoder) { fatalError("nicht vorgesehen") }
 
-    func zeige(_ text: String) {
-        // Auch derselbe Text würde sonst neu gezeichnet.
-        if string as? String != text { string = text }
+    /// Auch derselbe Text würde sonst neu gezeichnet.
+    @discardableResult
+    func zeige(_ text: String) -> Bool {
+        guard string as? String != text else { return false }
+        string = text
+        return true
     }
+
+    func stelle(_ groesse: CGFloat) {
+        font = Self.schrift(groesse, dicke)
+        fontSize = groesse
+    }
+
+    func breite(_ text: String, _ groesse: CGFloat) -> CGFloat { text.size(withAttributes: [.font: Self.schrift(groesse, dicke)]).width }
+
+    private static func schrift(_ groesse: CGFloat, _ dicke: NSFont.Weight) -> NSFont { .monospacedDigitSystemFont(ofSize: groesse, weight: dicke) }
 }
 
 @MainActor
@@ -56,11 +74,11 @@ final class SchalterEbene {
 
         let tafel = CALayer()
         Modelle.schilder.zeige(Hallenplan.bahnen, auf: tafel, bei: CGPoint(x: 62, y: 24))
-        let zahl = Beschriftung(CGRect(x: 26, y: 29, width: 24, height: 20), groesse: 15, dicke: .heavy, farbe: Farben.gelb)
+        let zahl = Beschriftung(CGRect(x: 39, y: 49, width: 24, height: 20), groesse: 15, dicke: .heavy, farbe: Farben.gelb)
         zahl.zeige("\(nummer + 1)")
-        prozent = Beschriftung(CGRect(x: 66, y: 31, width: 38, height: 18), groesse: 11.5, dicke: .semibold, farbe: .white, ausrichtung: .right)
+        prozent = Beschriftung(CGRect(x: 79, y: 51, width: 38, height: 18), groesse: 11.5, dicke: .semibold, farbe: .white, ausrichtung: .right)
         let tempo = CALayer()
-        tempo.frame = CGRect(origin: CGPoint(x: 47, y: 28), size: Bilder.tempoGroesse)
+        tempo.frame = CGRect(origin: CGPoint(x: 60, y: 48), size: Bilder.tempoGroesse)
         tempo.contents = istLangsam ? Bilder.langsam : Bilder.schnell
         tempo.minificationFilter = .trilinear
         [zahl, prozent, tempo].forEach(tafel.addSublayer)
@@ -189,14 +207,11 @@ final class VorfeldEbene {
 @MainActor
 final class BahnEbene {
     let ebenen: [CALayer]
-    private let schild = CALayer()
-    private let name: Beschriftung
-    private let anzahl: Beschriftung
-    private let kerne: Beschriftung
-    private let draussen: Beschriftung
+    private let tafel: Bahntafel
+    private let ueberlauf: Ueberlauf
     private let lichter: [CAShapeLayer]
 
-    init(_ nummer: Int) {
+    init(_ nummer: Int, kerne: Int) {
         let baender = (0...Hallenplan.reihen).map { reihe in
             let ebene = CALayer()
             let ecke = Hallenplan.punkt(nummer, quer: 0, tief: Double(reihe) * Hallenplan.reihentiefe)
@@ -204,17 +219,6 @@ final class BahnEbene {
             ebene.zPosition = ecke.y + 1
             return ebene
         }
-
-        let fuss = Hallenplan.punkt(nummer, quer: 96, tief: Double(Hallenplan.reihen) * Hallenplan.reihentiefe + 74)
-        Modelle.schilder.zeige(nummer, auf: schild, bei: fuss)
-        schild.zPosition = fuss.y - 47
-        name = Beschriftung(CGRect(x: 16, y: 9.5, width: 104, height: 16), groesse: 12.5, dicke: .bold, farbe: Farben.tinte)
-        name.truncationMode = .end
-        anzahl = Beschriftung(CGRect(x: 16, y: 27.5, width: 50, height: 25), groesse: 20, dicke: .heavy, farbe: .white)
-        kerne = Beschriftung(CGRect(x: 52, y: 34, width: 63, height: 16), groesse: 11.5, dicke: .medium, farbe: NSColor(white: 1, alpha: 0.72), ausrichtung: .right)
-        [name, anzahl, kerne].forEach(schild.addSublayer)
-        draussen = Beschriftung(CGRect(x: fuss.x - 55, y: fuss.y + 3, width: 110, height: 16), groesse: 12, dicke: .semibold, farbe: .white)
-        draussen.zPosition = schild.zPosition
         lichter = (0..<Hallenplan.reihen).map { reihe in
             let ecken = [(0, 0), (Hallenplan.bahnbreite, 0), (Hallenplan.bahnbreite, 1), (0, 1)].map {
                 Hallenplan.punkt(nummer, quer: $0.0, tief: (Double(reihe) + $0.1) * Hallenplan.reihentiefe)
@@ -228,21 +232,123 @@ final class BahnEbene {
             licht.zPosition = ecken[0].y + 2
             return licht
         }
-        ebenen = baender + lichter + [schild, draussen]
-    }
 
-    func schreibe(in schrift: NSColor) { draussen.foregroundColor = schrift.cgColor }
+        let bahnende = Double(Hallenplan.reihen) * Hallenplan.reihentiefe
+        tafel = Bahntafel(nummer, bei: CGPoint(x: Hallenplan.punkt(nummer, quer: Hallenplan.bahnbreite / 2, tief: bahnende).x, y: Hallenplan.bahnBeginn + bahnende + 92), kerne: kerne)
+        // Am geschlossenen Stück des letzten Bands, neben dem Eingang.
+        ueberlauf = Ueberlauf(Hallenplan.punkt(nummer, quer: (Hallenplan.durchgang(vor: Hallenplan.reihen).upperBound + Hallenplan.bahnbreite) / 2, tief: bahnende), Farben.bahnen[nummer])
+        ebenen = baender + lichter + [tafel.ebene, ueberlauf.ebene]
+    }
 
     func leuchte(_ staerke: Float) {
         for licht in lichter where licht.opacity != staerke { licht.opacity = staerke }
     }
 
     func zeige(_ bahn: Simulation.Bahn) {
-        schild.isHidden = bahn.gruppe == nil
-        name.zeige(bahn.boardingBeendet ? wort(de: "Geschlossen", en: "Closed") : bahn.gruppe?.titel ?? "")
-        anzahl.zeige(bahn.boardingBeendet ? "" : "\(bahn.wollenRechnen)")
-        kerne.zeige(bahn.boardingBeendet ? "" : bahn.verbrauch.alsKerne)
-        draussen.zeige(bahn.ohnePlatz > 0 ? wort(de: "+\(bahn.ohnePlatz) draußen", en: "+\(bahn.ohnePlatz) outside") : "")
+        tafel.zeige(bahn)
+        ueberlauf.zeige(bahn.ohnePlatz)
+    }
+}
+
+/// Steht vor dem Eingang einer Bahn: wie viele anstehen, wer das ist und wie viele Kerne er bekommt.
+@MainActor
+private final class Bahntafel {
+    let ebene = CALayer()
+    private let anzahl: Beschriftung
+    private let zeichen = CALayer()
+    private let name: Beschriftung
+    private let verbrauch: Beschriftung
+    private let schildkroete = CALayer()
+    private let balken = CALayer()
+    private let kerne: Int
+
+    /// Der schwarze Teil und das Farbfeld im Bild, wie in `Modelle/einrichtung.py`.
+    private static let glas = CGRect(x: 61, y: 11, width: 81, height: 58), farbfeld = CGRect(x: 9.5, y: 11, width: 43, height: 58)
+
+    init(_ nummer: Int, bei fuss: CGPoint, kerne: Int) {
+        self.kerne = kerne
+        Modelle.schilder.zeige(nummer, auf: ebene, bei: fuss)
+        // Vor allen, die hinter den Bändern zum Eingang gehen.
+        ebene.zPosition = fuss.y - 65
+
+        anzahl = Beschriftung(Self.farbfeld, groesse: 25, dicke: .heavy, farbe: Farben.tinte, ausrichtung: .center)
+        zeichen.bounds.size = Bilder.schildzeichenGroesse
+        zeichen.minificationFilter = .trilinear
+        name = Beschriftung(Self.glas, groesse: 16, dicke: .bold, farbe: .white)
+        name.truncationMode = .end
+        verbrauch = Beschriftung(CGRect(x: Self.glas.minX, y: 43, width: Self.glas.width, height: 15), groesse: 12, dicke: .semibold, farbe: NSColor(white: 1, alpha: 0.78))
+
+        schildkroete.frame = CGRect(origin: CGPoint(x: Self.glas.maxX - 17, y: 40.5), size: Bilder.tempoGroesse)
+        schildkroete.contents = Bilder.langsam
+        schildkroete.minificationFilter = .trilinear
+
+        // Ein Feld je Kern des Macs, gefüllt nach Verbrauch.
+        let leiste = CALayer(), felder = CAShapeLayer(), weg = CGMutablePath()
+        leiste.frame = CGRect(x: Self.glas.minX, y: 60, width: Self.glas.width, height: 5)
+        leiste.backgroundColor = CGColor(gray: 1, alpha: 0.16)
+        let breite = leiste.bounds.width / Double(kerne), luecke = min(1.6, breite * 0.25)
+        for kern in 0..<kerne { weg.addRect(CGRect(x: Double(kern) * breite, y: 0, width: breite - luecke, height: 5)) }
+        felder.path = weg
+        leiste.mask = felder
+        balken.anchorPoint = .zero
+        balken.bounds.size.height = 5
+        balken.backgroundColor = Farben.bahnen[nummer].cgColor
+        leiste.addSublayer(balken)
+        [anzahl, zeichen, name, verbrauch, schildkroete, leiste].forEach(ebene.addSublayer)
+    }
+
+    func zeige(_ bahn: Simulation.Bahn) {
+        ebene.isHidden = bahn.gruppe == nil
+        guard let gruppe = bahn.gruppe else { return }
+        let zahl = "\(bahn.wollenRechnen)"
+        anzahl.isHidden = bahn.boardingBeendet
+        if anzahl.zeige(zahl) {
+            let groesse = zahl.count > 2 ? 19.0 : 25
+            anzahl.stelle(groesse)
+            anzahl.frame.origin.y = 31 - groesse * 0.62
+        }
+        zeichen.contents = bahn.boardingBeendet ? Bilder.abflug : Bilder.anstehende
+        zeichen.position = CGPoint(x: Self.farbfeld.midX, y: bahn.boardingBeendet ? Self.farbfeld.midY : 56)
+        benenne(gruppe.titel)
+        verbrauch.zeige(bahn.boardingBeendet ? wort(de: "geschlossen", en: "closed") : bahn.verbrauch.alsKerne)
+        schildkroete.isHidden = !bahn.stehtHinten
+        balken.bounds.size.width = Self.glas.width * min(1, bahn.verbrauch / Double(kerne))
+    }
+
+    /// So groß wie möglich in einer Zeile, sonst in zwei kleineren. Getrennt wird nur zwischen Wörtern.
+    private func benenne(_ titel: String) {
+        guard name.zeige(titel) else { return }
+        let platz = Self.glas.width, zweizeilig = 12.5
+        let breitestes = titel.split(separator: " ").map { name.breite(String($0), zweizeilig) }.max() ?? 0
+        let inEinerZeile = [16, 15, 14, 13].first { name.breite(titel, $0) <= platz } ?? (titel.contains(" ") ? nil : max(9.5, zweizeilig * platz / breitestes))
+        let groesse = inEinerZeile ?? max(9.5, min(zweizeilig, zweizeilig * platz / breitestes))
+        name.stelle(groesse)
+        name.isWrapped = inEinerZeile == nil
+        name.frame = CGRect(x: Self.glas.minX, y: inEinerZeile == nil ? 11.5 : 26 - groesse * 0.62, width: platz + 3, height: inEinerZeile == nil ? 31 : 20)
+    }
+}
+
+/// Wer hinter einer vollen Bahn wartet, hängt als Zahl am letzten Band.
+@MainActor
+private final class Ueberlauf {
+    let ebene = CALayer()
+    private let zahl = Beschriftung(CGRect(x: 0, y: 1.5, width: 0, height: 17), groesse: 13, dicke: .heavy, farbe: Farben.tinte, ausrichtung: .center)
+
+    init(_ ort: CGPoint, _ farbe: NSColor) {
+        ebene.position = CGPoint(x: ort.x, y: ort.y - 19)
+        ebene.zPosition = ort.y + 1.5
+        ebene.bounds.size.height = 19
+        ebene.backgroundColor = farbe.cgColor
+        ebene.cornerRadius = 5
+        ebene.addSublayer(zahl)
+    }
+
+    func zeige(_ anzahl: Int) {
+        ebene.isHidden = anzahl == 0
+        let text = "+\(anzahl)"
+        guard zahl.zeige(text) else { return }
+        ebene.bounds.size.width = (zahl.breite(text, 13) + 13).rounded()
+        zahl.frame.size.width = ebene.bounds.width
     }
 }
 

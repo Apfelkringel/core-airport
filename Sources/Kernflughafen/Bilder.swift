@@ -29,6 +29,18 @@ enum Bilder {
         bild(tempoGroesse) { _ in (zeichen as NSString).draw(at: CGPoint(x: 1, y: 1), withAttributes: [.font: NSFont.systemFont(ofSize: 14.5)]) }
     }
 
+    static let schildzeichenGroesse = CGSize(width: 40, height: 30)
+    static let anstehende = schildzeichen("person.2.fill", 11), abflug = schildzeichen("airplane.departure", 25)
+
+    private static func schildzeichen(_ name: String, _ punkte: Double) -> CGImage {
+        bild(schildzeichenGroesse) { _ in
+            let stil = NSImage.SymbolConfiguration(pointSize: punkte, weight: .semibold).applying(.init(paletteColors: [Farben.tinte]))
+            guard let symbol = NSImage(systemSymbolName: name, accessibilityDescription: nil)?.withSymbolConfiguration(stil) else { return }
+            symbol.male(in: CGRect(x: (schildzeichenGroesse.width - symbol.size.width) / 2, y: (schildzeichenGroesse.height - symbol.size.height) / 2,
+                                   width: symbol.size.width, height: symbol.size.height))
+        }
+    }
+
     static func svg(_ name: String) -> NSImage {
         guard let url = Bundle.main.url(forResource: name, withExtension: "svg"), let svg = NSImage(contentsOf: url)
         else { fatalError("\(name).svg fehlt in der App") }
