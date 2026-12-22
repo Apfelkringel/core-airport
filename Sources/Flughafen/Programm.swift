@@ -9,12 +9,18 @@ public enum Logo: Hashable, Codable, Sendable {
 public struct Programm: Hashable, Codable, Sendable {
     public let name: String
     public let logos: [Logo]
+    /// Bei Python, Node.js und Verwandten: was sie gerade ausführen.
+    public let skript: String?
 
     public var istNamenlos: Bool { logos == [.kuerzel(String(name.prefix(3)))] }
 
-    private init(name: String, logos: [Logo]) {
+    /// Apps laufen, bis jemand sie beendet. Fertig werden sie nie.
+    public var istApp: Bool { if case .app = logos.first { true } else { false } }
+
+    private init(name: String, logos: [Logo], skript: String? = nil) {
         self.name = name
         self.logos = logos
+        self.skript = skript
     }
 
     public init(pfad: String) {
@@ -52,11 +58,25 @@ public struct Programm: Hashable, Codable, Sendable {
             ? Programm(name: wort(de: "Testbrowser", en: "Test browser"), logos: logos) : nil
     }
 
+    var istInterpreter: Bool { skript == nil && ["Python", "Node.js", "Bun", "Deno", "Ruby", "PHP", "Java"].contains(name) }
+
+    /// Bei Interpretern: dasselbe Logo, aber der Name sagt, was darin läuft. `nil`, wenn die Befehlszeile nichts hergibt.
+    func ausfuehrend(_ befehl: String) -> Programm? {
+        guard let aufruf = Aufruf(befehl) else { return nil }
+        if let aufgabe = aufruf.aufgabe { return Programm(name: aufgabe, logos: logos) }
+        if aufruf.istProzesstitel { return nil }
+        // Der Runner von GitHub und manche Agenten sind selbst Skripte.
+        let alias = ["RunnerService": "Runner", "claude-code": "claude"][aufruf.name] ?? aufruf.name
+        if let bekannt = Self.bekannte[alias] { return Programm(name: bekannt.name, logos: [bekannt.logo, .kuerzel(String(bekannt.name.prefix(3)))]) }
+        return Programm(name: name, logos: logos, skript: aufruf.name)
+    }
+
     /// Compiler legen Teile und fertige Tests unter Namen wie „compile“ ab. Woher sie kommen, sagt nur der Ordner.
     private static func werkstatt(_ pfad: String) -> (name: String, logo: Logo)? {
         if pfad.contains("/pkg/tool/") { return go }
         if pfad.contains("/go-build") { return (wort(de: "Go-Tests", en: "Go tests"), go.logo) }
         if pfad.contains("/target/"), pfad.contains("/deps/") { return (wort(de: "Rust-Tests", en: "Rust tests"), rust.logo) }
+        if ["_test", "_tests", "-test", "-tests"].contains(where: pfad.hasSuffix) { return (Aufruf.tests, .symbol("checkmark.seal.fill")) }
         return nil
     }
 

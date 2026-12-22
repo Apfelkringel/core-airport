@@ -44,13 +44,12 @@ actor Messung {
         let ordner = ausweise.compactMapValues(\.arbeitsordner)
         var orte = ordner.compactMapValues { Arbeitsort($0, home: NSHomeDirectory()) }
         vorhaben.vereinheitliche(&orte)
-        var zuordnung = Zuordnung(prozesse, orte: orte)
+        var zuordnung = Zuordnung(prozesse, orte: orte, programme: prozesse.compactMapValues { programm($0.pid) })
         // Wer schon wieder weg ist, hat keinen Namen mehr. Seine Zeit steht bei dem, der ihn gestartet hat.
         let ids = prozesse.compactMapValues { prozess -> Posten.ID? in
-            guard let programm = programm(prozess.pid) else { return nil }
+            guard let programm = zuordnung.programm(prozess) else { return nil }
             let ergebnis = zuordnung.ergebnis(prozess)
-            let echtes = programm.ferngesteuert.flatMap { zuordnung.istFerngesteuert(prozess) ? $0 : nil } ?? programm
-            return Posten.ID(gruppe: ergebnis.gruppe, programm: echtes, ort: ergebnis.auftrag)
+            return Posten.ID(gruppe: ergebnis.gruppe, programm: programm, ort: ergebnis.auftrag)
         }
         setzeDurch(prozesse, ids, ausweise)
 
@@ -78,7 +77,7 @@ actor Messung {
         let auslastung = zip(alt.kerne, neu.kerne).map { $1.auslastung(seit: $0) }
         bilanz.zaehle(posten.values, ueber: dauer, um: .now)
         if bilanzGesichert.timeIntervalSinceNow < -60 { sichereBilanz() }
-        return Stand(auslastung: auslastung, sparkerne: KernTakte.sparkerne, posten: Array(posten.values), ausgelagertGB: Self.ausgelagertGB(), heute: bilanz.kernsekunden)
+        return Stand(auslastung: auslastung, sparkerne: KernTakte.sparkerne, posten: Array(posten.values), ausgelagertGB: Self.ausgelagertGB(), speicherIstKnapp: Self.speicherIstKnapp(), heute: bilanz.kernsekunden)
     }
 
     /// Eine Shell dazwischen sagt nichts. Gesucht ist das Programm, das sie aufgerufen hat.
@@ -203,7 +202,6 @@ actor Messung {
         merkeHinten()
     }
 
-    /// Der Name kommt vom Pfad der Programmdatei, nie aus der Befehlszeile: Dort können Schlüssel stehen.
     private func programm(_ pid: Int) -> Programm? {
         var puffer = [UInt8](repeating: 0, count: 4 * Int(MAXPATHLEN))
         let laenge = proc_pidpath(pid_t(pid), &puffer, UInt32(puffer.count))
@@ -235,6 +233,12 @@ actor Messung {
             prozesse[prozess.pid] = prozess
         }
         return prozesse.isEmpty ? nil : prozesse
+    }
+
+    /// 1 heißt genug, 2 knapp, 4 kritisch. Danach färbt auch die Aktivitätsanzeige ihren Speicherdruck.
+    private static func speicherIstKnapp() -> Bool {
+        var stufe: Int32 = 0, groesse = MemoryLayout<Int32>.size
+        return sysctlbyname("kern.memorystatus_vm_pressure_level", &stufe, &groesse, nil, 0) == 0 && stufe >= 2
     }
 
     private static func ausgelagertGB() -> Double {

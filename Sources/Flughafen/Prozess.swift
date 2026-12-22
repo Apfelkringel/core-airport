@@ -42,6 +42,7 @@ public struct Prozess: Sendable {
 public struct Zuordnung {
     private let prozesse: [Int: Prozess]
     private let orte: [Int: Arbeitsort]
+    private let programme: [Int: Programm]
     private var geerbt: [Int: Ergebnis?] = [:]
 
     public struct Ergebnis: Sendable {
@@ -49,9 +50,10 @@ public struct Zuordnung {
         public var auftrag: String?
     }
 
-    public init(_ prozesse: [Int: Prozess], orte: [Int: Arbeitsort]) {
+    public init(_ prozesse: [Int: Prozess], orte: [Int: Arbeitsort], programme: [Int: Programm] = [:]) {
         self.prozesse = prozesse
         self.orte = orte
+        self.programme = programme
     }
 
     public mutating func ergebnis(_ prozess: Prozess) -> Ergebnis {
@@ -59,8 +61,22 @@ public struct Zuordnung {
     }
 
     /// Hilfsprozesse eines Browsers verraten nicht, ob ihn ein Mensch oder ein Programm bedient. Das weiß nur der Hauptprozess.
-    public func istFerngesteuert(_ prozess: Prozess) -> Bool {
+    func istFerngesteuert(_ prozess: Prozess) -> Bool {
         prozess.istFerngesteuert || prozess.befehl.contains(" --type=") && prozesse[prozess.elternPID]?.istFerngesteuert == true
+    }
+
+    public func programm(_ prozess: Prozess) -> Programm? {
+        guard let programm = programme[prozess.pid] else { return nil }
+        if istFerngesteuert(prozess), let testbrowser = programm.ferngesteuert { return testbrowser }
+        guard programm.istInterpreter else { return programm }
+        // Hilfsprozesse nennen kein eigenes Skript. Sie arbeiten für das ihres Elternprozesses.
+        var ahn = prozess
+        for _ in 0..<8 {
+            if let genauer = programm.ausfuehrend(ahn.befehl) { return genauer }
+            guard let eltern = prozesse[ahn.elternPID], programme[eltern.pid] == programm else { break }
+            ahn = eltern
+        }
+        return programm
     }
 
     private mutating func suche(_ prozess: Prozess) -> Ergebnis? {

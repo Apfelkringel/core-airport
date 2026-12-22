@@ -4,13 +4,16 @@ public struct Stand: Sendable {
     public var sparkerne: Int
     public var posten: [Posten]
     public var ausgelagertGB: Double
+    /// macOS schafft gerade Platz im Speicher. Das bremst alles, auch wenn Kerne frei sind.
+    public var speicherIstKnapp: Bool
     public var heute: [Posten.ID: Double]
 
-    public init(auslastung: [Double], sparkerne: Int = 0, posten: [Posten], ausgelagertGB: Double, heute: [Posten.ID: Double] = [:]) {
+    public init(auslastung: [Double], sparkerne: Int = 0, posten: [Posten], ausgelagertGB: Double, speicherIstKnapp: Bool = false, heute: [Posten.ID: Double] = [:]) {
         self.auslastung = auslastung
         self.sparkerne = sparkerne
         self.posten = posten
         self.ausgelagertGB = ausgelagertGB
+        self.speicherIstKnapp = speicherIstKnapp
         self.heute = heute
     }
 }

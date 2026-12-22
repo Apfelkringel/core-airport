@@ -41,10 +41,10 @@ struct KernflughafenApp: App {
                 }
                 CommandGroup(before: .toolbar) {
                     Toggle(wort(de: "In der Menüleiste zeigen", en: "Show in Menu Bar"), isOn: $inMenueleiste)
-                    Staumelder(meldung: betrieb.meldung)
+                    Staumelder(meldungen: betrieb.meldungen)
                 }
             }
-        MenuBarExtra(isInserted: $inMenueleiste) { Menueleiste(leitstand: betrieb.leitstand, meldung: betrieb.meldung) } label: { Menueschild(leitstand: betrieb.leitstand) }
+        MenuBarExtra(isInserted: $inMenueleiste) { Menueleiste(leitstand: betrieb.leitstand, meldungen: betrieb.meldungen) } label: { Menueschild(leitstand: betrieb.leitstand) }
     }
 }
 
@@ -59,16 +59,18 @@ private struct MerktOeffner: ViewModifier {
 @MainActor
 final class Betrieb: NSObject, NSApplicationDelegate {
     let leitstand = Leitstand()
-    let meldung = Staumeldung()
+    let meldungen = Meldungen()
     fileprivate var oeffne: OpenWindowAction?
 
     func applicationDidFinishLaunching(_: Notification) {
-        meldung.richteEin()
-        leitstand.beiStau = { [leitstand, meldung] wartende, kerne in
+        meldungen.richteEin()
+        leitstand.beiStau = { [leitstand, meldungen] wartende, kerne in
             let vorn = leitstand.vielrechner.first
-            meldung.melde(wartende, auf: kerne, vorn: vorn, istAngreifbar: vorn?.gruppe.map(leitstand.posten)?.contains(where: \.istAngreifbar) ?? false)
+            meldungen.meldeStau(wartende, auf: kerne, vorn: vorn, istAngreifbar: vorn?.gruppe.map(leitstand.posten)?.contains(where: \.istAngreifbar) ?? false)
         }
-        meldung.beiAntwort = { [weak self] gruppe, hinten in
+        leitstand.beiFertig = { [meldungen] in meldungen.melde($0) }
+        leitstand.holeErlaubnis = { [meldungen] in await meldungen.holeErlaubnis() }
+        meldungen.beiAntwort = { [weak self] gruppe, hinten in
             guard let self else { return }
             if hinten { return leitstand.stelle(leitstand.posten(gruppe), hinten: true) }
             leitstand.zeige(gruppe)

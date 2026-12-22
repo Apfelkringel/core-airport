@@ -8,6 +8,9 @@ final class Leitstand {
         var wollenRechnen = 0
         var amMeisten: Gruppe?
         var kerne = ""
+        /// Nur solange der Speicher knapp ist.
+        var speicherfresser: Gruppe?
+        var speicher = ""
         var alter: Int?
         var haengt = false
     }
@@ -27,7 +30,6 @@ final class Leitstand {
         didSet {
             UserDefaults.standard.set(spalteOffen, forKey: "spalteOffen")
             // Eine verschwundene Spalte meldet nicht mehr, dass der Zeiger sie verlässt.
-            zeigerAufListe = false
             halle.hervorgehoben = nil
         }
     }
@@ -39,8 +41,8 @@ final class Leitstand {
     }
     private var beendete: [Posten.ID: (seit: ContinuousClock.Instant, prozesse: Set<Ausweis>)] = [:]
 
-    /// Dann wechselt niemand den Platz, sonst trifft der Klick den Falschen.
-    @ObservationIgnored var zeigerAufListe = false
+    /// Kurz danach wechselt niemand den Platz, sonst trifft der Klick den Falschen. Ein Zeiger, der nur dort liegt, hält nichts auf.
+    @ObservationIgnored var zeigerInListeBewegt = Date.distantPast
     @ObservationIgnored let halle = HallenAnsicht()
     @ObservationIgnored private let messung = Messung()
     @ObservationIgnored private(set) var simulation = Simulation()
@@ -48,7 +50,11 @@ final class Leitstand {
     @ObservationIgnored private var zuSehenSeit = Date.now
     @ObservationIgnored private var brauchtVorlauf = false
     @ObservationIgnored private var stauwache = Stauwache()
+    @ObservationIgnored private var speicherwache = Speicherwache()
+    private var fertigwache = Fertigwache()
     @ObservationIgnored var beiStau: (_ wartende: Int, _ kerne: Int) -> Void = { _, _ in }
+    @ObservationIgnored var beiFertig: (Fertigwache.Fertig) -> Void = { _ in }
+    @ObservationIgnored var holeErlaubnis: () async -> Bool = { false }
 
     private static let haengtNach = 8.0
     private let spieltFilm: Bool
@@ -100,7 +106,7 @@ final class Leitstand {
     private func istGewaehlt(_ gruppe: Gruppe) -> Bool {
         gewaehlt == nil || gruppe == gewaehlt || (gewaehlt == .rest && simulation.bahn(gruppe) == simulation.bahn(.rest))
     }
-    var geister: [Posten] { rangliste.liste(nach: .speicher) { $0 == .geister }.filter { $0.exemplare > 0 } }
+    var geister: [Posten] { rangliste.liste(nach: .speicher) { $0 == .geister }.filter { !$0.eigene.isEmpty } }
     func wert(_ posten: Posten) -> Double { posten[keyPath: mass.feld] }
 
     func stelle(_ posten: [Posten], hinten: Bool) {
@@ -124,6 +130,14 @@ final class Leitstand {
     func posten(_ gruppe: Gruppe) -> [Posten] { rangliste.liste(nach: .kerne) { $0 == gruppe } }
     var hintere: [Posten] { rangliste.liste(nach: .kerne).filter(\.stehtHinten) }
 
+    func wirdErwartet(_ id: Posten.ID) -> Bool { fertigwache.erwartet(id) }
+
+    func erwarte(_ posten: Posten, _ an: Bool) {
+        guard an else { return fertigwache.vergiss(posten.id) }
+        fertigwache.erwarte(posten)
+        Task { if await !holeErlaubnis() { fertigwache.vergiss(posten.id) } }
+    }
+
     enum Abschied { case keiner, laeuft, klemmt }
 
     func abschied(_ posten: Posten) -> Abschied {
@@ -135,6 +149,7 @@ final class Leitstand {
         // Was seit dem ersten Versuch neu gestartet ist, klemmt nicht.
         let klemmende = abschied(posten) == .klemmt ? beendete[posten.id]?.prozesse.intersection(posten.eigene) : nil
         posten.beende(klemmende ?? posten.eigene, sofort: klemmende != nil)
+        fertigwache.vergiss(posten.id)
         beendete[posten.id] = (.now, klemmende ?? posten.eigene)
     }
 
@@ -166,11 +181,13 @@ final class Leitstand {
         let alter = zeit.timeIntervalSince(gemessenUm), neuBeginnen = stand == nil || alter > Verlauf.laengsterAbstand
         let sekunden = max(2, alter), istVerdeckt = !halle.istZuSehen && !spieltFilm
         simulation.uebernimm(neu, neuBeginnen: neuBeginnen, nach: sekunden, ohneZuschauer: istVerdeckt)
-        rangliste.uebernimm(neu, neuBeginnen: stand == nil || (neuBeginnen && !zeigerAufListe), haeltStill: zeigerAufListe, nach: sekunden)
+        rangliste.uebernimm(neu, neuBeginnen: neuBeginnen, haeltStill: zeigerInListeBewegt.timeIntervalSinceNow > -3, nach: sekunden)
         verlauf.merke(simulation.bahnen.map { ($0.gruppe, $0.wollenRechnen) }, um: zeit)
         stand = neu
         gemessenUm = zeit
         if neuBeginnen { stauwache = Stauwache() }
+        speicherwache.merke(neu, um: zeit)
+        if !fertigwache.istLeer { fertigwache.merke(Set(neu.posten.map(\.id)), um: zeit).forEach(beiFertig) }
         let wartende = simulation.bahnen.reduce(0) { $0 + $1.wollenRechnen }
         if stauwache.merke(wartende, kerne: neu.auslastung.count, um: zeit) { beiStau(wartende, neu.auslastung.count) }
         if neuBeginnen {
@@ -208,6 +225,10 @@ final class Leitstand {
             halle.beschrifte(simulation)
             neu.wollenRechnen = simulation.bahnen.reduce(0) { $0 + $1.wollenRechnen }
             neu.amMeisten = simulation.amMeisten.flatMap { simulation.bahnen[$0].gruppe }
+            if let fresser = speicherwache.fresser {
+                neu.speicherfresser = fresser.gruppe
+                neu.speicher = fresser.speicherGB.alsGB
+            }
             neu.kerne = simulation.amMeisten.map { simulation.bahnen[$0].verbrauch.alsKerne } ?? ""
         }
         if neu != anzeige { anzeige = neu }

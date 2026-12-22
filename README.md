@@ -20,7 +20,10 @@ The numbers are measured. Which traveller stands at which desk is staged, becaus
 - "Today" counts CPU time per program since midnight, as long as the app is running.
 - Browsers that automated tests left behind can be quit with one button. It asks first.
 - "Notify Me About Jams" in the View menu notifies you when more than twice as many processes as cores have wanted to run for a minute.
-- Point at a traveller to see its program and memory. Click it to open the program in the list, with the folder it runs in and what started it.
+- Scripts are listed by what they do. "Tests", "Web server" or the name of the script appears instead of "Python". From the command line the app only takes the name of the script, module or package, never other arguments.
+- "Tell me when it's done" sends a notification when a program has finished.
+- When memory runs low, the top bar names the project or app that uses the most.
+- Point at a traveller to see its program and memory. Click it to open the program in the list, with what started it and a link to the folder it runs in.
 
 The app makes no network connections.
 

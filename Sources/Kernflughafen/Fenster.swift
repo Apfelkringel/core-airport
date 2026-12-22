@@ -86,6 +86,12 @@ private struct Tafel: View {
                     Button(wort(de: "Beenden", en: "Quit")) { leitstand.frage = laufende }.font(.system(size: 13)).environment(\.colorScheme, .dark)
                 }
             }
+        } else if let gruppe = anzeige.speicherfresser {
+            Button(wort(de: "Speicher ist knapp: \(gruppe.titel) belegt \(anzeige.speicher)", en: "Memory is low: \(gruppe.titel) uses \(anzeige.speicher)")) {
+                leitstand.mass = .speicher
+                leitstand.zeige(gruppe)
+            }
+            .buttonStyle(.plain).foregroundStyle(Color(red: 1, green: 0.79, blue: 0.4))
         } else if let gruppe = anzeige.amMeisten {
             Button(wort(de: "Am meisten rechnet: \(gruppe.titel) (\(anzeige.kerne))", en: "Busiest: \(gruppe.titel) (\(anzeige.kerne))")) {
                 leitstand.zeige(gruppe)

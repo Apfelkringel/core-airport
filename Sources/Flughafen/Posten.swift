@@ -56,95 +56,81 @@ public enum Mass: CaseIterable, Sendable {
         }
     }
 
-    /// Um mindestens so viel muss eine Zeile vorn liegen, bevor sie eine andere überholt.
-    fileprivate var vorsprung: Double { self == .heute ? 60 : 0.1 }
+    /// So genau, wie die Zahl in der Liste steht. Was gleich aussieht, gilt als gleich viel und behält seinen Platz.
+    fileprivate func gerundet(_ posten: Posten) -> Double {
+        switch self {
+        case .kerne where posten.kerne >= 0.05: (posten.kerne * 10).rounded(.toNearestOrEven)
+        case .kerne: posten.exemplare == 0 ? 0 : posten.wollenRechnen > 0 ? 0.2 : 0.1
+        case .speicher: posten.speicherGB < 0.95 ? (posten.speicherGB * 1024).rounded() / 1024 : (posten.speicherGB * 10).rounded(.toNearestOrEven) / 10
+        case .heute: posten.heute < 3600 ? (posten.heute / 60).rounded() : (posten.heute / 360).rounded(.toNearestOrEven) * 6
+        }
+    }
 }
 
-/// Zahlen sind immer frisch, Plätze ruhig: Umgestellt wird nur alle zehn Sekunden, nach dem Schnitt der letzten Zeit und nur bei deutlichem Vorsprung.
+/// Zahlen und Plätze wechseln immer zusammen, alle sechs Sekunden. So passt die Reihenfolge jederzeit zu dem, was dasteht.
 public struct Rangliste: Sendable {
-    private var posten: [Posten.ID: Posten] = [:]
-    private var heute: [Posten.ID: Double] = [:]
+    private var gemessen: [Posten.ID: Posten] = [:]
+    private var gezeigt: [Posten.ID: Posten] = [:]
     private var reihen: [Mass: [Posten.ID]] = [:]
-    private var kerneImSchnitt: [Posten.ID: Double] = [:]
     /// Sekunden, seit ein Programm zuletzt gerechnet hat oder rechnen wollte.
     private var ruht: [Posten.ID: Double] = [:]
     private var seitUmstellung = 0.0
-    private static let geduld = 30.0, umstellung = 10.0
+    private static let geduld = 30.0, umstellung = 6.0
 
     public init() {}
 
-    /// - Parameter haeltStill: Solange der Zeiger auf der Liste ist, kommt, geht und wechselt keine Zeile. Sonst träfe ein Klick die falsche.
+    /// - Parameter haeltStill: Dann ändert sich nichts. Sonst träfe ein Klick die falsche Zeile.
     public mutating func uebernimm(_ stand: Stand, neuBeginnen: Bool, haeltStill: Bool, nach sekunden: Double = 2) {
-        let vorher = neuBeginnen ? [:] : posten
-        heute = stand.heute
-        posten = Dictionary(uniqueKeysWithValues: stand.posten.map { ($0.id, $0) })
-        for id in vorher.keys where posten[id] == nil && (haeltStill || ruht[id, default: Self.geduld] < Self.geduld) { posten[id] = Posten(id) }
-        kerneImSchnitt = posten.mapValues { neu in
-            let alt = kerneImSchnitt[neu.id, default: 0]
-            return neuBeginnen ? neu.kerne : alt + (neu.kerne - alt) * gewicht(0.12, nach: sekunden)
+        let vorher = neuBeginnen ? [:] : gemessen
+        gemessen = Dictionary(uniqueKeysWithValues: stand.posten.map { ($0.id, $0) })
+        for id in vorher.keys where gemessen[id] == nil && ruht[id, default: Self.geduld] < Self.geduld { gemessen[id] = Posten(id) }
+        ruht = gemessen.mapValues { $0.wollenRechnen > 0 || $0.kerne >= 0.05 ? 0 : ruht[$0.id, default: Self.geduld] + sekunden }
+        for id in stand.heute.keys where gemessen[id] == nil { gemessen[id] = Posten(id) }
+        gemessen = gemessen.mapValues { neu in
+            var glatt = neu
+            let alt = vorher[neu.id]?.kerne ?? 0
+            if !neuBeginnen { glatt.kerne = alt + (neu.kerne - alt) * gewicht(0.2, nach: sekunden) }
+            glatt.heute = stand.heute[neu.id, default: 0]
+            return glatt
         }
-        if !neuBeginnen {
-            posten = posten.mapValues { neu in
-                var glatt = neu
-                let alt = vorher[neu.id]?.kerne ?? 0
-                glatt.kerne = alt + (neu.kerne - alt) * gewicht(0.3, nach: sekunden)
-                return glatt
-            }
-        }
-        ruht = posten.mapValues { $0.wollenRechnen > 0 || $0.kerne >= 0.05 ? 0 : ruht[$0.id, default: Self.geduld] + sekunden }
         seitUmstellung += sekunden
-        guard neuBeginnen || !haeltStill else { return }
-        let stelltUm = neuBeginnen || seitUmstellung >= Self.umstellung
-        if stelltUm { seitUmstellung = 0 }
-        for mass in Mass.allCases {
-            let bisher = neuBeginnen ? [] : reihen[mass, default: []]
-            reihen[mass] = stelltUm ? umgestellt(bisher + neue(mass, neben: bisher), mass) : bisher + neue(mass, neben: bisher)
+        guard neuBeginnen || (!haeltStill && seitUmstellung >= Self.umstellung) else { return }
+        seitUmstellung = 0
+        gezeigt = gemessen.mapValues { posten in
+            var eintrag = posten
+            if posten.exemplare == 0 { eintrag.kerne = 0 }
+            return eintrag
         }
+        for mass in Mass.allCases { reihen[mass] = geordnet(mass, bisher: neuBeginnen ? [] : reihen[mass, default: []]) }
     }
 
     public func liste(nach mass: Mass, _ passt: (Gruppe) -> Bool = { _ in true }) -> [Posten] {
         reihen[mass, default: []].filter { passt($0.gruppe) }.map { self[$0] }
     }
 
-    /// Was heute gerechnet hat, steht auch dann in der Bilanz, wenn es nicht mehr läuft.
+    /// Die Zahlen passen zur Reihenfolge. Wen ein Eingriff trifft, ist dagegen immer frisch.
     public subscript(id: Posten.ID) -> Posten {
-        var eintrag = posten[id] ?? Posten(id)
-        eintrag.heute = heute[id, default: 0]
+        var eintrag = gezeigt[id] ?? gemessen[id] ?? Posten(id)
+        let frisch = gemessen[id] ?? Posten(id)
+        eintrag.eigene = frisch.eigene
+        eintrag.anordnungen = frisch.anordnungen
         return eintrag
     }
 
-    private func rang(_ id: Posten.ID, _ mass: Mass) -> Double {
-        switch mass {
-        case .kerne: kerneImSchnitt[id, default: 0]
-        case .speicher: posten[id]?.speicherGB ?? 0
-        case .heute: heute[id, default: 0]
-        }
-    }
-
-    private func istWach(_ id: Posten.ID) -> Bool { ruht[id, default: Self.geduld] < Self.geduld }
-
-    private func gehoertDazu(_ id: Posten.ID, _ mass: Mass) -> Bool {
-        if mass != .heute, id.gruppe == .geister, let geist = posten[id], geist.exemplare > 0 { return true }
+    private func gehoertDazu(_ posten: Posten, _ mass: Mass) -> Bool {
+        if mass != .heute, posten.id.gruppe == .geister, posten.exemplare > 0 { return true }
         return switch mass {
-        case .kerne: istWach(id)
-        case .speicher: rang(id, mass) >= 0.05
-        case .heute: rang(id, mass) >= 30
+        case .kerne: ruht[posten.id, default: Self.geduld] < Self.geduld
+        case .speicher: posten.speicherGB >= 0.05
+        case .heute: posten.heute >= 30
         }
     }
 
-    /// Wer dazukommt, stellt sich hinten an. So verrutscht zwischen zwei Umstellungen niemand.
-    private func neue(_ mass: Mass, neben bisher: [Posten.ID]) -> [Posten.ID] {
-        let schonDa = Set(bisher)
-        return (mass == .heute ? Array(heute.keys) : Array(posten.keys))
-            .filter { !schonDa.contains($0) && gehoertDazu($0, mass) }.sorted { rang($0, mass) > rang($1, mass) }
-    }
-
-    private func umgestellt(_ reihe: [Posten.ID], _ mass: Mass) -> [Posten.ID] {
-        var geordnet: [(id: Posten.ID, rang: Double)] = []
-        for id in reihe where gehoertDazu(id, mass) || (mass == .speicher && istWach(id)) {
-            let rang = rang(id, mass)
-            geordnet.insert((id, rang), at: geordnet.firstIndex { rang > $0.rang * 1.15 + mass.vorsprung } ?? geordnet.endIndex)
-        }
-        return geordnet.map(\.id)
+    private func geordnet(_ mass: Mass, bisher: [Posten.ID]) -> [Posten.ID] {
+        let platz = Dictionary(uniqueKeysWithValues: bisher.enumerated().map { ($1, $0) })
+        return gezeigt.values.filter { gehoertDazu($0, mass) }
+            .map { (id: $0.id, rang: mass.gerundet($0), platz: platz[$0.id, default: .max], genau: $0[keyPath: mass.feld]) }
+            .sorted { ($1.rang, $0.platz, $1.genau) < ($0.rang, $1.platz, $0.genau) }
+            .map(\.id)
     }
 }

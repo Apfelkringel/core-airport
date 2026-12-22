@@ -53,7 +53,7 @@ enum Titel {
 }
 
 extension Programm {
-    @MainActor var titel: String { istNamenlos ? Titel.von(name) : name }
+    @MainActor var titel: String { skript.map(Titel.von) ?? (istNamenlos ? Titel.von(name) : name) }
 }
 
 extension Gruppe {

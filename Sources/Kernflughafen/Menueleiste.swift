@@ -13,7 +13,7 @@ struct Menueschild: View {
 
 struct Menueleiste: View {
     let leitstand: Leitstand
-    let meldung: Staumeldung
+    let meldungen: Meldungen
     @Environment(\.openWindow) private var oeffne
 
     var body: some View {
@@ -33,7 +33,7 @@ struct Menueleiste: View {
             if !hintere.isEmpty { Button(wort(de: "Alle vorlassen", en: "Bring All Forward")) { leitstand.stelle(hintere, hinten: false) } }
             Divider()
         }
-        Staumelder(meldung: meldung)
+        Staumelder(meldungen: meldungen)
         Button(wort(de: "Kernflughafen zeigen", en: "Show Core Airport")) { zeige() }
         Button(wort(de: "Beenden", en: "Quit")) { NSApplication.shared.terminate(nil) }.keyboardShortcut("q")
     }
@@ -57,7 +57,7 @@ struct Menueleiste: View {
 }
 
 struct Staumelder: View {
-    let meldung: Staumeldung
+    let meldungen: Meldungen
 
-    var body: some View { Toggle(wort(de: "Bei Stau melden", en: "Notify Me About Jams"), isOn: Binding { meldung.istAn } set: { meldung.schalte($0) }) }
+    var body: some View { Toggle(wort(de: "Bei Stau melden", en: "Notify Me About Jams"), isOn: Binding { meldungen.meldetStau } set: { meldungen.schalte($0) }) }
 }

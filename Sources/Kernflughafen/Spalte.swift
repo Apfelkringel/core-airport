@@ -21,7 +21,7 @@ struct Spalte: View {
         case .kerne: posten.kerne >= 0.05 ? posten.kerne.alsKerne : posten.wollenRechnen > 0 ? wort(de: "wartet", en: "waiting") : wort(de: "ruht", en: "idle")
         }
         return Inhalt(id: posten.id, herkunft: herkunft.isEmpty ? nil : herkunft, wert: wert, anteil: (leitstand.wert(posten) / groesster * 150).rounded() / 150,
-                      bahn: leitstand.bahn(posten.id.gruppe), stehtHinten: posten.stehtHinten, hatKoffer: posten.hatKoffer)
+                      bahn: leitstand.bahn(posten.id.gruppe), stehtHinten: posten.stehtHinten, hatKoffer: posten.hatKoffer, wirdErwartet: leitstand.wirdErwartet(posten.id))
     }
 
     var body: some View {
@@ -80,7 +80,7 @@ struct Spalte: View {
         .background(Color.tafel)
         .overlay(alignment: .leading) { Color.white.opacity(0.08).frame(width: 1) }
         .environment(\.colorScheme, .dark)
-        .onHover { leitstand.zeigerAufListe = $0 }
+        .onContinuousHover { if case .active = $0 { leitstand.zeigerInListeBewegt = .now } }
     }
 }
 
@@ -93,6 +93,7 @@ private struct Inhalt: Equatable {
     let bahn: Int
     let stehtHinten: Bool
     let hatKoffer: Bool
+    let wirdErwartet: Bool
 }
 
 private struct Zeile: View, Equatable {
@@ -112,6 +113,7 @@ private struct Zeile: View, Equatable {
                             Text(inhalt.id.programm.titel).font(.system(size: 13, weight: .semibold))
                             if inhalt.stehtHinten { Text(verbatim: "🐢").font(.system(size: 12)).accessibilityLabel(wort(de: "nur langsame Kerne", en: "slow cores only")) }
                             if inhalt.hatKoffer { Text(verbatim: "🧳").font(.system(size: 12)).accessibilityLabel(wort(de: "viel Speicher", en: "lots of memory")) }
+                            if inhalt.wirdErwartet { Text(verbatim: "🔔").font(.system(size: 12)).accessibilityLabel(wort(de: "meldet sich, wenn fertig", en: "notifies when done")) }
                         }
                         if let herkunft = inhalt.herkunft { Text(herkunft).font(.system(size: 11)).foregroundStyle(.secondary).truncationMode(.middle) }
                     }
@@ -156,8 +158,23 @@ private struct Einzelheiten: View {
             }
         }
         .font(.system(size: 11.5)).foregroundStyle(Color.nebensache).padding(.leading, 38)
-        if let herkunft = posten.herkunft {
-            Text(herkunft).font(.system(size: 11.5)).foregroundStyle(Color.nebensache).lineLimit(1).truncationMode(.middle).textSelection(.enabled).padding(.leading, 38)
+        let ordner = posten.ordner.flatMap { $0 == "/" ? nil : $0 }
+        if posten.starter != nil || ordner != nil {
+            HStack(spacing: 5) {
+                if let starter = posten.starter { Text(wort(de: "von \(starter.titel)", en: "from \(starter.titel)")).layoutPriority(1) }
+                if posten.starter != nil, ordner != nil { Text(verbatim: "·") }
+                if let ordner {
+                    Button { NSWorkspace.shared.open(URL(filePath: ordner, directoryHint: .isDirectory)) } label: {
+                        ViewThatFits(in: .horizontal) {
+                            Text(ordner.alsKurzerPfad).underline()
+                            Text((ordner as NSString).lastPathComponent).underline().truncationMode(.middle)
+                        }
+                    }
+                    .buttonStyle(.plain)
+                    .help(wort(de: "\(ordner) im Finder öffnen", en: "Open \(ordner) in Finder"))
+                }
+            }
+            .font(.system(size: 11.5)).foregroundStyle(Color.nebensache).lineLimit(1).padding(.leading, 38)
         }
         if posten.istAngreifbar {
             HStack {
@@ -169,6 +186,10 @@ private struct Einzelheiten: View {
                 }
             }
             .padding(.leading, 38)
+            if !id.programm.istApp {
+                Toggle(wort(de: "Bescheid sagen, wenn fertig", en: "Tell me when it’s done"), isOn: Binding { leitstand.wirdErwartet(id) } set: { leitstand.erwarte(posten, $0) })
+                    .toggleStyle(.checkbox).font(.system(size: 12)).padding(.leading, 38)
+            }
             if posten.stehtHinten {
                 Toggle(wort(de: "Auch nach einem Neustart", en: "After a restart too"), isOn: Binding { leitstand.bleibtHinten(posten) } set: { leitstand.lass(posten, dauerhaftHinten: $0) })
                     .toggleStyle(.checkbox).font(.system(size: 12)).padding(.leading, 38)
@@ -177,11 +198,11 @@ private struct Einzelheiten: View {
     }
 }
 
-private extension Posten {
-    /// „von Claude Code · ~/Projekte/laden“
-    @MainActor var herkunft: String? {
-        let teile = [starter.map { wort(de: "von \($0.titel)", en: "from \($0.titel)") }, ordner.flatMap { $0 == "/" ? nil : ($0 as NSString).abbreviatingWithTildeInPath }]
-        return teile.contains { $0 != nil } ? teile.compactMap(\.self).joined(separator: " · ") : nil
+private extension String {
+    /// Die letzten zwei Ordner sagen, wo man ist: „…/laden/kasse“.
+    var alsKurzerPfad: String {
+        let pfad = (self as NSString).abbreviatingWithTildeInPath, teile = pfad.split(separator: "/")
+        return teile.count > 3 ? "…/" + teile.suffix(2).joined(separator: "/") : pfad
     }
 }
 

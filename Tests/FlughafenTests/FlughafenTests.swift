@@ -166,6 +166,29 @@ func draussenIstEsSoHellWieInWirklichkeit(zeit: String, abendrot: Double, nacht:
     for (pid, soll) in [72: true, 74: true, 93: false, 94: false] { #expect(zuordnung.istFerngesteuert(try #require(prozesse[pid])) == soll, "\(pid)") }
 }
 
+@Test(arguments: [
+    ("/opt/homebrew/Frameworks/Python.app/Contents/MacOS/Python -m pytest -q tests/kasse.py", "Tests", nil),
+    ("/opt/bin/python3 -W ignore -u scripts/preise_laden.py --key geheim", "Python", "preise_laden"),
+    ("/Users/ich/Library/Application Support/laden/bin/python3 -I /Users/ich/Library/Application Support/laden/waage.py", "Python", "waage"),
+    ("python3 -m http.server 8000", "Webserver", nil), ("python3 -m laden.cli geheim", "Python", "laden"),
+    ("python3 -c import_geheim geheim.py", "Python", nil), ("python3 main.py", "Python", nil), ("python3 geheim", "Python", nil),
+    ("python3 /tmp/lauf_4a0e466c281a.py", "Python", nil), ("python3", "Python", nil), ("mein titel mit geheim", "Python", nil),
+    ("node node_modules/vite/bin/vite.js build", "Webseiten-Bau", nil), ("node /x/node_modules/.bin/vitest", "Tests", nil),
+    ("node --require geheim.js --test kasse.js", "Tests", nil), ("node pruefe.e2e.mjs", "Tests", nil), ("npm run dev", "npm", nil),
+    ("node /x/node_modules/@firma/werkzeug-mcp/dist/index.js --token geheim", "KI-Werkzeug", nil), ("node /opt/homebrew/bin/codex", "Codex", nil),
+    ("node ./bin/RunnerService.js", "GitHub-Runner", nil), ("bun run server.ts", "Bun", "server"), ("node -e geheim.js", "Node.js", nil),
+] as [(String, String, String?)])
+func skripteHeissenNachDemWasSieTun(befehl: String, name: String, skript: String?) throws {
+    let interpreter = name == "Bun" ? "bun" : befehl.contains("node") || befehl.hasPrefix("npm") ? "node" : "python3"
+    let zeilen = ["50 1 R 0:00.10 2048 \(befehl)", "51 50 R 0:00.10 2048 \(interpreter) -c hilfsprozess", "52 1 R 0:00.10 2048 \(interpreter) -e hilfsprozess"]
+    let prozesse = Dictionary(uniqueKeysWithValues: zeilen.compactMap { Prozess(zeile: $0[...]) }.map { ($0.pid, $0) })
+    let zuordnung = Zuordnung(prozesse, orte: [:], programme: prozesse.mapValues { _ in Programm(pfad: "/x/\(interpreter)") })
+    let programm = try #require(zuordnung.programm(prozesse[50]!))
+    #expect(programm.name == name && programm.skript == skript)
+    if interpreter == "python3" { #expect(zuordnung.programm(prozesse[51]!) == programm, "Hilfsprozesse gehören zu ihrem Skript") }
+    #expect(zuordnung.programm(prozesse[52]!) == Programm(pfad: "/x/\(interpreter)"))
+}
+
 @Test func bahnenEntstehenUndVerschwinden() {
     var halle = Zuschauer()
     func miss(_ verbrauch: [Gruppe: Double], runden: Int) -> [Gruppe?] {
@@ -220,6 +243,7 @@ func draussenIstEsSoHellWieInWirklichkeit(zeit: String, abendrot: Double, nacht:
     #expect(Programm(pfad: "/private/var/folders/x/T/go-build12/b001/auth.test").name == "Go-Tests")
     #expect(Programm(pfad: "/Users/ich/laden/target/debug/deps/laden_tests-4a0e466c281a88fc").name == "Rust-Tests")
     #expect(Programm(pfad: "/bin/cat") == Programm(pfad: "/opt/homebrew/bin/bash"), "Gleicher Name heißt eine Zeile")
+    #expect(Programm(pfad: "/Users/ich/laden/bau/laden_tests").name == "Tests")
 
     var simulation = Simulation()
     for (anzahl, neu) in [([chrome: 9, python: 3], true), ([chrome: 2, python: 10], false)] {
@@ -256,27 +280,42 @@ func draussenIstEsSoHellWieInWirklichkeit(zeit: String, abendrot: Double, nacht:
     #expect(miss([10: eltern(12_207)]) == 4, "Kurze Befehle zählen beim Elternprozess")
 }
 
+@Test func ranglisteStehtImmerNachDerGezeigtenZahl() {
+    var liste = Rangliste(), umstellungen = 0
+    var zufall = SystemRandomNumberGenerator()
+    let programme = (0..<12).map { "/p\($0)" }
+    for messung in 0..<300 {
+        let vorher = liste.liste(nach: .kerne).map { "\($0.id.programm.name) \($0.kerne)" }
+        let jetzt = programme.filter { _ in Bool.random(using: &zufall) }.map { posten(.rest, $0, wollenRechnen: Int.random(in: 0...2, using: &zufall), kerne: Double.random(in: 0...3, using: &zufall)) }
+        liste.uebernimm(stand(jetzt), neuBeginnen: messung == 0, haeltStill: false)
+        let zeilen = liste.liste(nach: .kerne)
+        #expect(zip(zeilen, zeilen.dropFirst()).allSatisfy { ($0.kerne * 10).rounded() >= ($1.kerne * 10).rounded() })
+        if vorher != zeilen.map({ "\($0.id.programm.name) \($0.kerne)" }) { umstellungen += 1 }
+    }
+    #expect(umstellungen <= 101, "Neu geordnet wird nur alle sechs Sekunden")
+}
+
 @Test func ranglisteBleibtRuhig() {
     var liste = Rangliste()
     func miss(_ a: Double, _ b: Double, neu: Bool = false, still: Bool = false) -> [String] {
-        for _ in 0..<8 { liste.uebernimm(stand([posten(.rest, "/a", kerne: a), posten(.rest, "/b", kerne: b)]), neuBeginnen: neu, haeltStill: still) }
+        for _ in 0..<15 { liste.uebernimm(stand([posten(.rest, "/a", kerne: a), posten(.rest, "/b", kerne: b)]), neuBeginnen: neu, haeltStill: still) }
         return liste.liste(nach: .kerne).map(\.id.programm.name)
     }
     #expect(miss(2, 1, neu: true) == ["a", "b"])
-    #expect(miss(2, 2.2) == ["a", "b"], "Wer nur knapp vorn liegt, überholt nicht")
-    #expect(miss(1, 4, still: true) == ["a", "b"], "Unter dem Zeiger wechselt niemand")
+    #expect(miss(2, 2.04) == ["a", "b"], "Wer gleich viel anzeigt, wechselt nicht")
+    #expect(miss(1, 4, still: true) == ["a", "b"], "Unter dem bewegten Zeiger wechselt niemand")
     #expect(miss(1, 4) == ["b", "a"])
 
     func pausiere(_ messungen: Int) -> [String] {
         for _ in 0..<messungen { liste.uebernimm(stand([posten(.rest, "/b", kerne: 4)]), neuBeginnen: false, haeltStill: false) }
         return liste.liste(nach: .kerne).map(\.id.programm.name)
     }
-    #expect(pausiere(20) == ["b", "a"], "Wer kurz Pause macht, behält seine Zeile")
+    #expect(pausiere(12) == ["b", "a"], "Wer kurz Pause macht, behält seine Zeile")
     #expect(pausiere(40) == ["b"])
 
     var wartender = posten(.rest, "/c", kerne: 0)
     wartender.wollenRechnen = 2
-    liste.uebernimm(stand([posten(.rest, "/a", kerne: 1), wartender]), neuBeginnen: true, haeltStill: false)
+    liste.uebernimm(stand([wartender, posten(.rest, "/a", kerne: 1)]), neuBeginnen: true, haeltStill: false)
     #expect(liste.liste(nach: .kerne).map(\.id.programm.name) == ["a", "c"], "Wer ansteht, fehlt nicht in der Liste")
 }
 
@@ -292,6 +331,35 @@ func draussenIstEsSoHellWieInWirklichkeit(zeit: String, abendrot: Double, nacht:
     #expect(liste.liste(nach: .kerne).map(\.id) == [laeuft.id])
     bilanz.zaehle([laeuft], ueber: 60, um: abends.addingTimeInterval(86_400))
     #expect(bilanz.kernsekunden == [laeuft.id: 30], "Ein neuer Tag beginnt bei null")
+}
+
+@Test func knapperSpeicherNenntDenGroessten() {
+    var wache = Speicherwache(), gross = posten(laden, "/a"), klein = posten(chrome, "/b"), system = posten(.macos, "/usr/libexec/x")
+    let beginn = Date.now
+    (gross.speicherGB, klein.speicherGB, system.speicherGB) = (6, 2, 20)
+    func fresser(knapp: Bool, nach sekunden: Double) -> Gruppe? {
+        var jetzt = stand([gross, klein, system])
+        jetzt.speicherIstKnapp = knapp
+        wache.merke(jetzt, um: beginn.addingTimeInterval(sekunden))
+        return wache.fresser?.gruppe
+    }
+    #expect(fresser(knapp: false, nach: 0) == nil)
+    #expect(fresser(knapp: true, nach: 2) == laden, "macOS selbst kann niemand beenden")
+    #expect(fresser(knapp: false, nach: 12) == laden, "Die Anzeige flackert nicht")
+    #expect(fresser(knapp: false, nach: 40) == nil)
+}
+
+@Test func fertigIstErstWerWegbleibt() {
+    var wache = Fertigwache(), bau = posten(laden, "/a")
+    let beginn = Date.now
+    bau.seit = beginn.addingTimeInterval(-600)
+    wache.erwarte(bau)
+    func fertige(_ laeuft: Bool, _ sekunden: Range<Int>) -> [Fertigwache.Fertig] {
+        sekunden.flatMap { wache.merke(laeuft ? [bau.id] : [], um: beginn.addingTimeInterval(Double($0))) }
+    }
+    #expect(fertige(true, 0..<20).isEmpty)
+    #expect(fertige(false, 20..<28).isEmpty && fertige(true, 28..<40).isEmpty, "Zwischen zwei Schritten ist kurz nichts zu sehen")
+    #expect(fertige(false, 40..<90).map(\.dauer) == [640])
 }
 
 @Test func einStauWirdEinmalGemeldet() {
@@ -352,7 +420,7 @@ func ordnerSagtWoranGearbeitetWird(pfad: String, vorhaben: String?, auftrag: Str
     let shell = Process(), eingabe = Pipe(), ausgabe = Pipe()
     shell.executableURL = URL(filePath: "/bin/sh")
     // Je Eingabezeile ein Kind, das seinen Elternprozess verliert.
-    shell.arguments = ["-c", "while read x; do (sleep 60 >/dev/null 2>&1 & echo $!); done"]
+    shell.arguments = ["-c", "while read x; do (sleep 300 >/dev/null 2>&1 & echo $!); done"]
     shell.standardInput = eingabe
     shell.standardOutput = ausgabe
     try shell.run()
@@ -363,7 +431,7 @@ func ordnerSagtWoranGearbeitetWird(pfad: String, vorhaben: String?, auftrag: Str
     }
     let fremder = Process()
     fremder.executableURL = URL(filePath: "/bin/sleep")
-    fremder.arguments = ["60"]
+    fremder.arguments = ["300"]
     try fremder.run()
     let fremdGebremster = try #require(Ausweis(pid: Int(fremder.processIdentifier)))
     fremdGebremster.stelle(hinten: true)
@@ -390,9 +458,15 @@ func ordnerSagtWoranGearbeitetWird(pfad: String, vorhaben: String?, auftrag: Str
     let messung = Messung()
 
     await messung.schickeNachHinten([auftrag])
-    _ = try launchctl("submit", "-l", dienst, "--", "/bin/sleep", "60")
+    _ = try launchctl("submit", "-l", dienst, "--", "/bin/sleep", "300")
     let spaeter = try #require(Int(launchctl("list").split(separator: "\n").first { $0.hasSuffix(dienst) }?.split(separator: "\t").first ?? "").flatMap { Ausweis(pid: $0) })
-    spaeter.stelle(hinten: true)
+    // launchd startet erst einen Vermittler, der sich in das Programm verwandelt. Eine Bremse davor ginge verloren.
+    while try launchctl("print", "gui/\(getuid())/\(dienst)").contains("state = running") == false { try await Task.sleep(for: .milliseconds(50)) }
+    while !Ausweis.gebremste().contains(spaeter) {
+        try #require(spaeter.gilt)
+        spaeter.stelle(hinten: true)
+        try await Task.sleep(for: .milliseconds(200))
+    }
     kinder.append(try neuesKind())
     #expect(Ausweis.gebremste().isSuperset(of: kinder), "Kinder erben die Bremse")
     _ = await messung.messen()
