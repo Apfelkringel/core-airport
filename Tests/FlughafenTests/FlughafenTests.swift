@@ -551,8 +551,8 @@ private func antwort(_ marke: String, pruefsumme: String?, text: String = "", pa
 }
 
 @Test func platzMachenLaesstAppsVorn() throws {
-    func laufend(_ pfad: String, kerne: Double = 1, hinten: Bool = false, _ programm: Programm? = nil) -> Posten {
-        var eintrag = Posten(Posten.ID(gruppe: pfad.hasPrefix("/usr") ? .macos : laden, programm: programm ?? Programm(pfad: pfad)))
+    func laufend(_ pfad: String, kerne: Double = 1, hinten: Bool = false, in gruppe: Gruppe? = nil, _ programm: Programm? = nil) -> Posten {
+        var eintrag = Posten(Posten.ID(gruppe: gruppe ?? (pfad.hasPrefix("/usr") ? .macos : laden), programm: programm ?? Programm(pfad: pfad)))
         eintrag.exemplare = 1
         eintrag.kerne = kerne
         eintrag.eigene = [Ausweis(pid: 1, start: 1)]
@@ -562,17 +562,18 @@ private func antwort(_ marke: String, pruefsumme: String?, text: String = "", pa
     let chrome = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
     let app = laufend(chrome), testbrowser = laufend(chrome, try #require(Programm(pfad: chrome).ferngesteuert))
     let skript = laufend("/opt/homebrew/bin/python3"), system = laufend("/usr/libexec/dienst"), ruhend = laufend("/opt/a/rustc", kerne: 0), eigenes = laufend("/opt/a/ffmpeg", hinten: true)
-    let messung = Stand(auslastung: [1, 1, 0.5, 0.5], sparkerne: 2, posten: [app, testbrowser, skript, system, ruhend, eigenes], ausgelagertGB: 0)
+    let dienst = laufend("/opt/homebrew/bin/cloudflared", kerne: 0.2, in: .rest), umwandlung = laufend("/opt/homebrew/bin/ffmpeg", kerne: 2, in: .rest), chat = laufend("/Applications/ChatGPT.app/Contents/MacOS/ChatGPT")
+    let messung = Stand(auslastung: [1, 1, 0.5, 0.5], sparkerne: 2, posten: [app, testbrowser, skript, system, ruhend, eigenes, dienst, umwandlung, chat], ausgelagertGB: 0)
 
     var platz = Platzmacher()
     #expect(platz.merke(messung, nach: 2).isEmpty, "Von selbst schiebt er niemanden")
     platz.beginne()
-    #expect(Set(platz.merke(messung, nach: 2).map(\.id)) == [testbrowser.id, skript.id])
+    #expect(Set(platz.merke(messung, nach: 2).map(\.id)) == [testbrowser.id, skript.id, umwandlung.id], "Apps, macOS und kleine Dienste bleiben vorn")
     platz.nimmAus([skript.id])
-    #expect(platz.merke(messung, nach: 60).map(\.id) == [testbrowser.id], "Wen man selbst vorlässt, der bleibt vorn")
+    #expect(Set(platz.merke(messung, nach: 60).map(\.id)) == [testbrowser.id, umwandlung.id], "Wen man selbst vorlässt, der bleibt vorn")
     #expect(abs(platz.frei - 0.5) < 0.01, "Es zählen nur die schnellen Kerne")
     platz.beginne()
-    #expect(platz.beende() == [testbrowser.id], "Was vorher schon hinten stand, bleibt dort")
+    #expect(platz.beende() == [testbrowser.id, umwandlung.id], "Was vorher schon hinten stand, bleibt dort")
     #expect(!platz.istAn)
 }
 
@@ -593,4 +594,29 @@ private func antwort(_ marke: String, pruefsumme: String?, text: String = "", pa
     #expect(geladen.abschnitte.map(\.count) == [2], "Die Kurve läuft ohne Lücke weiter")
     #expect(gruppen(nachher).firstIndex(of: laden) == gruppen(vorher).firstIndex(of: laden), "Gleiche Bahn, gleiche Farbe, auch wenn jetzt jemand mehr rechnet")
     #expect(gruppen(nachher).contains(agenten))
+}
+
+@Test func platzautomatikBremstNurFuerJemandenAmMac() {
+    var automatik = Platzautomatik(), istAn = false
+    func merke(stau: Bool = true, ruhe: Double = 0) -> Bool {
+        switch automatik.merke(istAn: istAn, istStau: stau, ruhe: ruhe) {
+        case .beginne: istAn = true
+        case .beende: istAn = false
+        case nil: break
+        }
+        return istAn
+    }
+    #expect(!merke(stau: false))
+    #expect(!merke(ruhe: 100), "Niemand da, niemand hat etwas davon")
+    #expect(merke())
+    #expect(merke(ruhe: 200), "Wer liest, ist noch da")
+    #expect(!merke(ruhe: 301), "Allein darf der Hintergrund wieder voll rechnen")
+    #expect(merke(), "Zurück am Mac")
+    istAn = false
+    #expect(!merke() && !merke(), "Vom Nutzer aufgehoben, das gilt für diesen Stau")
+    #expect(!merke(stau: false))
+    #expect(merke(), "Neuer Stau")
+    #expect(!merke(stau: false), "Stau vorbei")
+    istAn = true
+    #expect(merke(stau: false) && merke(stau: false), "Ohne Stau von Hand gemacht, bleibt bis zum Klick")
 }

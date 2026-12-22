@@ -8,6 +8,9 @@ public struct Stauwache: Sendable {
 
     public init() {}
 
+    /// Was in einer Pause ohne Messung war, zählt nicht mit.
+    public mutating func unterbrich() { andersSeit = nil }
+
     /// - Returns: `true` genau einmal je Stau.
     public mutating func merke(_ wartende: Int, kerne: Int, um zeit: Date) -> Bool {
         let neu = wartende > (istStau ? kerne : 2 * kerne)

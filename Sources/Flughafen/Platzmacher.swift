@@ -39,6 +39,8 @@ public struct Platzmacher: Sendable {
 
 private extension Posten {
     var machtPlatz: Bool {
-        istAngreifbar && (kerne >= 0.05 || wollenRechnen > 0) && (!id.programm.istApp || id.programm.istFerngesteuert || id.gruppe == .geister)
+        guard istAngreifbar, id.programm.istFerngesteuert || id.gruppe == .geister || !id.programm.istApp else { return false }
+        // Ohne Projekt sind es meist Dienste für Netz oder Geräte. Die brauchen wenig, und auf sie wartet alles andere.
+        return id.gruppe == .rest ? kerne >= 0.5 : kerne >= 0.05 || wollenRechnen > 0
     }
 }

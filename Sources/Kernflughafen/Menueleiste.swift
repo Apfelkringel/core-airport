@@ -46,7 +46,7 @@ struct Menueleiste: View {
             if !leitstand.hatPlatzGemacht, !hintere.isEmpty { Button(wort(de: "Alle vorlassen", en: "Bring All Forward")) { leitstand.stelle(hintere, hinten: false) } }
             Divider()
         }
-        Staumelder(meldungen: meldungen)
+        Stauschalter(leitstand: leitstand, meldungen: meldungen)
         Button(wort(de: "Kernflughafen zeigen", en: "Show Core Airport")) { zeige() }
         Button(wort(de: "Beenden", en: "Quit")) { NSApplication.shared.terminate(nil) }.keyboardShortcut("q")
     }
@@ -69,8 +69,12 @@ struct Menueleiste: View {
     }
 }
 
-struct Staumelder: View {
+struct Stauschalter: View {
+    @Bindable var leitstand: Leitstand
     let meldungen: Meldungen
 
-    var body: some View { Toggle(wort(de: "Bei Stau melden", en: "Notify Me About Jams"), isOn: Binding { meldungen.meldetStau } set: { meldungen.schalte($0) }) }
+    var body: some View {
+        Toggle(wort(de: "Bei Stau von selbst Platz machen", en: "Make Room Automatically During Jams"), isOn: $leitstand.machtVonSelbstPlatz)
+        Toggle(wort(de: "Bei Stau melden", en: "Notify Me About Jams"), isOn: Binding { meldungen.meldetStau } set: { meldungen.schalte($0) })
+    }
 }

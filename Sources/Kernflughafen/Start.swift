@@ -42,7 +42,7 @@ struct KernflughafenApp: App {
                 }
                 CommandGroup(before: .toolbar) {
                     Toggle(wort(de: "In der Menüleiste zeigen", en: "Show in Menu Bar"), isOn: $inMenueleiste)
-                    Staumelder(meldungen: betrieb.meldungen)
+                    Stauschalter(leitstand: betrieb.leitstand, meldungen: betrieb.meldungen)
                 }
             }
         MenuBarExtra(isInserted: $inMenueleiste) { Menueleiste(leitstand: betrieb.leitstand, meldungen: betrieb.meldungen, aktualisierung: betrieb.aktualisierung) } label: { Menueschild(leitstand: betrieb.leitstand) }

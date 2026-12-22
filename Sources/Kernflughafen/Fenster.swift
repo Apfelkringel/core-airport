@@ -41,12 +41,15 @@ struct Fenster: View {
 }
 
 private struct Tafel: View {
-    let leitstand: Leitstand
+    @Bindable var leitstand: Leitstand
     let aktualisierung: Aktualisierung
     private var anzeige: Leitstand.Anzeige { leitstand.anzeige }
     private var stand: Stand? { leitstand.stand }
     private static let platzhilfe = wort(de: "Testbrowser, Skripte und Werkzeuge rechnen dann nur auf den langsamen Kernen. Deine Apps haben die schnellen für sich.",
                                          en: "Test browsers, scripts and tools move to the slow cores. Your apps get the fast ones.")
+
+    private static let automatikhilfe = wort(de: "Macht von selbst Platz, solange du am Mac bist. Nach 5 Minuten ohne Eingabe dürfen alle wieder vor.",
+                                             en: "Makes room by itself while you use the Mac. After 5 minutes without input everything may use the fast cores again.")
 
     var body: some View {
         HStack(spacing: 24) {
@@ -54,6 +57,8 @@ private struct Tafel: View {
                 lage.font(.system(size: 18, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.8).foregroundStyle(.white)
                 if leitstand.hatPlatzGemacht {
                     Button(wort(de: "Wieder vorlassen", en: "Undo")) { leitstand.beendePlatz() }
+                    Toggle(wort(de: "Bei jedem Stau", en: "On every jam"), isOn: $leitstand.machtVonSelbstPlatz).toggleStyle(.checkbox).foregroundStyle(.white).fixedSize()
+                        .help(Self.automatikhilfe)
                 } else if anzeige.istStau, leitstand.istLive {
                     Button(wort(de: "Platz machen", en: "Make Room")) { leitstand.machePlatz() }.help(Self.platzhilfe)
                 }
@@ -97,11 +102,18 @@ private struct Tafel: View {
             let uhrzeit = leitstand.gemessenUm.formatted(.dateTime.hour().minute())
             Text(wort(de: "Stand von \(uhrzeit)", en: "As of \(uhrzeit)"))
         } else if let frei = anzeige.frei {
-            Text(wort(de: "Schnelle Kerne zu \(frei) % frei", en: "Fast cores \(frei)% free"))
+            ViewThatFits(in: .horizontal) {
+                Text(wort(de: "Schnelle Kerne zu \(frei) % frei", en: "Fast cores \(frei)% free"))
+                Text(wort(de: "\(frei) % frei", en: "\(frei)% free"))
+            }
         } else if !geister.isEmpty {
             HStack(spacing: 14) {
                 let anzahl = geister.reduce(0) { $0 + $1.exemplare }, speicher = geister.reduce(0) { $0 + $1.speicherGB }.alsGB
-                Text(wort(de: "\(anzahl) Geisterbrowser übrig (\(speicher))", en: "\(anzahl) ghost browser\(anzahl == 1 ? "" : "s") left over (\(speicher))"))
+                let kurz = wort(de: "\(anzahl) Geisterbrowser übrig", en: "\(anzahl) ghost browser\(anzahl == 1 ? "" : "s") left over")
+                ViewThatFits(in: .horizontal) {
+                    Text("\(kurz) (\(speicher))")
+                    Text(kurz)
+                }
                 let laufende = geister.filter { leitstand.abschied($0) == .keiner }
                 if !laufende.isEmpty {
                     Button(wort(de: "Beenden", en: "Quit")) { leitstand.frage = laufende }.font(.system(size: 13)).environment(\.colorScheme, .dark)

@@ -15,7 +15,8 @@ public struct Programm: Hashable, Codable, Sendable {
     public var istNamenlos: Bool { logos == [.kuerzel(String(name.prefix(3)))] }
 
     /// Apps laufen, bis jemand sie beendet. Fertig werden sie nie.
-    public var istApp: Bool { if case .app = logos.first { true } else { false } }
+    public var istApp: Bool { if case .app = logos.first { true } else { Self.bekannteApps.contains(name) } }
+    private static let bekannteApps: Set<String> = ["ChatGPT", "Docker", "Razer", "Visual Studio Code"]
 
     private init(name: String, logos: [Logo], skript: String? = nil) {
         self.name = name

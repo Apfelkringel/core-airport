@@ -57,6 +57,13 @@ final class Leitstand {
     @ObservationIgnored private var speicherwache = Speicherwache()
     private var fertigwache = Fertigwache()
     private var platzmacher = Platzmacher()
+    @ObservationIgnored private var platzautomatik = Platzautomatik()
+    var machtVonSelbstPlatz = UserDefaults.standard.bool(forKey: "machtVonSelbstPlatz") {
+        didSet {
+            UserDefaults.standard.set(machtVonSelbstPlatz, forKey: "machtVonSelbstPlatz")
+            platzautomatik = Platzautomatik()
+        }
+    }
     @ObservationIgnored var beiStau: (_ wartende: Int, _ kerne: Int) -> Void = { _, _ in }
     @ObservationIgnored var beiFertig: (Fertigwache.Fertig) -> Void = { _ in }
     @ObservationIgnored var holeErlaubnis: () async -> Bool = { false }
@@ -136,6 +143,15 @@ final class Leitstand {
     func beendePlatz() {
         let aufgehoben = platzmacher.beende().subtracting(dauerhafte)
         Task { await messung.lassVor(aufgehoben) }
+    }
+
+    private func macheVonSelbstPlatz() {
+        let ruhe = CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: CGEventType(rawValue: ~0)!)
+        switch platzautomatik.merke(istAn: platzmacher.istAn, istStau: stauwache.istStau, ruhe: ruhe) {
+        case .beginne: machePlatz()
+        case .beende: beendePlatz()
+        case nil: break
+        }
     }
 
     private func schickeNaechste(_ stand: Stand, nach sekunden: Double) {
@@ -225,12 +241,14 @@ final class Leitstand {
         verlauf.merke(simulation.bahnen.map { ($0.gruppe, $0.wollenRechnen) }, um: zeit)
         stand = neu
         gemessenUm = zeit
-        if neuBeginnen { stauwache = Stauwache() }
+        if neuBeginnen { stauwache.unterbrich() }
         speicherwache.merke(neu, um: zeit)
         schickeNaechste(neu, nach: sekunden)
         if !fertigwache.istLeer { fertigwache.merke(Set(neu.posten.map(\.id)), um: zeit).forEach(beiFertig) }
         let wartende = simulation.bahnen.reduce(0) { $0 + $1.wollenRechnen }
-        if stauwache.merke(wartende, kerne: neu.auslastung.count, um: zeit) { beiStau(wartende, neu.auslastung.count) }
+        let stautSichNeu = stauwache.merke(wartende, kerne: neu.auslastung.count, um: zeit)
+        if machtVonSelbstPlatz, !spieltFilm { macheVonSelbstPlatz() }
+        if stautSichNeu { beiStau(wartende, neu.auslastung.count) }
         if neuBeginnen {
             laufeVor()
         } else if istVerdeckt {
