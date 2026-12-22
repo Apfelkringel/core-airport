@@ -1,0 +1,25 @@
+import Foundation
+
+/// Meldet einen Stau erst, wenn er eine Minute anhält, und den nächsten erst, wenn dieser ebenso lange vorbei war.
+public struct Stauwache: Sendable {
+    private var istStau = false
+    private var andersSeit: Date?
+    private static let geduld = 60.0
+
+    public init() {}
+
+    /// - Returns: `true` genau einmal je Stau.
+    public mutating func merke(_ wartende: Int, kerne: Int, um zeit: Date) -> Bool {
+        let neu = wartende > (istStau ? kerne : 2 * kerne)
+        guard neu != istStau else {
+            andersSeit = nil
+            return false
+        }
+        let beginn = andersSeit ?? zeit
+        andersSeit = beginn
+        guard zeit.timeIntervalSince(beginn) >= Self.geduld else { return false }
+        istStau = neu
+        andersSeit = nil
+        return neu
+    }
+}

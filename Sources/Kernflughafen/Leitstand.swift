@@ -1,0 +1,224 @@
+import AppKit
+import Flughafen
+import Observation
+
+@MainActor @Observable
+final class Leitstand {
+    struct Anzeige: Equatable {
+        var wollenRechnen = 0
+        var amMeisten: Gruppe?
+        var kerne = ""
+        var alter: Int?
+        var haengt = false
+    }
+
+    private(set) var anzeige = Anzeige()
+    /// Die Menüleiste neu zu zeichnen ist teuer, deshalb ändert sich ihre Zahl selten.
+    private(set) var imMenueschild = 0
+    @ObservationIgnored private var menueschildSeit = Date.distantPast
+    private(set) var stand: Stand?
+    var istLive: Bool { stand != nil && anzeige.alter == nil }
+    private(set) var rangliste = Rangliste()
+    var verlauf = Verlauf()
+    var zeigerAufVerlauf: CGFloat?
+    var gewaehlt: Gruppe? { didSet { halle.gewaehlt = gewaehlt } }
+    var mass = Mass.kerne
+    var spalteOffen = UserDefaults.standard.object(forKey: "spalteOffen") as? Bool ?? true {
+        didSet {
+            UserDefaults.standard.set(spalteOffen, forKey: "spalteOffen")
+            // Eine verschwundene Spalte meldet nicht mehr, dass der Zeiger sie verlässt.
+            zeigerAufListe = false
+            halle.hervorgehoben = nil
+        }
+    }
+    var aufgeklappt: Posten.ID?
+    var frage: [Posten] = []
+    /// Diese Anordnungen gelten auch nach dem nächsten Start der App wieder.
+    private var dauerhafte: Set<Posten.ID> = UserDefaults.standard.lies("dauerhaftHinten") ?? [] {
+        didSet { UserDefaults.standard.schreibe(dauerhafte, "dauerhaftHinten") }
+    }
+    private var beendete: [Posten.ID: (seit: ContinuousClock.Instant, prozesse: Set<Ausweis>)] = [:]
+
+    /// Dann wechselt niemand den Platz, sonst trifft der Klick den Falschen.
+    @ObservationIgnored var zeigerAufListe = false
+    @ObservationIgnored let halle = HallenAnsicht()
+    @ObservationIgnored private let messung = Messung()
+    @ObservationIgnored private(set) var simulation = Simulation()
+    @ObservationIgnored private(set) var gemessenUm = Date.now
+    @ObservationIgnored private var zuSehenSeit = Date.now
+    @ObservationIgnored private var brauchtVorlauf = false
+    @ObservationIgnored private var stauwache = Stauwache()
+    @ObservationIgnored var beiStau: (_ wartende: Int, _ kerne: Int) -> Void = { _, _ in }
+
+    private static let haengtNach = 8.0
+    private let spieltFilm: Bool
+
+    init(spieltFilm: Bool = false) {
+        self.spieltFilm = spieltFilm
+        halle.vorJedemBild = { [weak self] dauer in
+            guard let self, istLive, halle.istZuSehen else { return }
+            if brauchtVorlauf { laufeVor() }
+            bewege(um: dauer)
+        }
+    }
+
+    func zeige(auf ort: CGPoint?) {
+        let bahn = ort.flatMap(halle.bahn).flatMap { gruppe($0) == nil ? nil : $0 }
+        halle.gestreift = bahn
+        halle.genannt = ort.flatMap(figur)
+        (bahn == nil && halle.genannt == nil ? NSCursor.arrow : .pointingHand).set()
+    }
+
+    private func figur(bei ort: CGPoint) -> Figur? {
+        halle.figur(bei: ort).flatMap { id in simulation.personen.first { $0.id == id }?.figur }
+    }
+
+    func waehle(bei ort: CGPoint) {
+        let figur = figur(bei: ort)
+        let gruppe = (figur?.bahn ?? halle.bahn(bei: ort)).flatMap(gruppe)
+        let warGewaehlt = gruppe == gewaehlt && spalteOffen, warAufgeklappt = aufgeklappt
+        gewaehlt = gruppe
+        aufgeklappt = figur.flatMap { figur in liste.first { $0.id.programm == figur.programm }?.id }
+        if warGewaehlt, aufgeklappt == nil || aufgeklappt == warAufgeklappt {
+            gewaehlt = nil
+            aufgeklappt = nil
+        }
+        if gewaehlt != nil { spalteOffen = true }
+    }
+
+    func zeige(_ gruppe: Gruppe) {
+        gewaehlt = gruppe
+        spalteOffen = true
+    }
+
+    private func gruppe(_ bahn: Int) -> Gruppe? { simulation.bahnen[bahn].gruppe }
+    func bahn(_ gruppe: Gruppe) -> Int { simulation.bahn(gruppe) }
+    /// Über `stand` erfährt SwiftUI, dass sich die Simulation geändert hat.
+    var bahnen: [Simulation.Bahn] { stand == nil ? [] : simulation.bahnen }
+
+    var liste: [Posten] { rangliste.liste(nach: mass, istGewaehlt) }
+    private func istGewaehlt(_ gruppe: Gruppe) -> Bool {
+        gewaehlt == nil || gruppe == gewaehlt || (gewaehlt == .rest && simulation.bahn(gruppe) == simulation.bahn(.rest))
+    }
+    var geister: [Posten] { rangliste.liste(nach: .speicher) { $0 == .geister }.filter { $0.exemplare > 0 } }
+    func wert(_ posten: Posten) -> Double { posten[keyPath: mass.feld] }
+
+    func stelle(_ posten: [Posten], hinten: Bool) {
+        if hinten {
+            Task { await messung.schickeNachHinten(posten) }
+        } else {
+            let aufgehoben = posten.reduce(into: Set()) { $0.formUnion($1.anordnungen) }
+            dauerhafte.subtract(aufgehoben)
+            Task { await messung.lassVor(aufgehoben) }
+        }
+    }
+
+    func bleibtHinten(_ posten: Posten) -> Bool { !dauerhafte.isDisjoint(with: posten.anordnungen) }
+    func lass(_ posten: Posten, dauerhaftHinten: Bool) {
+        if dauerhaftHinten { dauerhafte.formUnion(posten.anordnungen) } else { dauerhafte.subtract(posten.anordnungen) }
+    }
+
+    /// Wer gerade am meisten rechnet, für die Menüleiste.
+    var vielrechner: [Simulation.Bahn] { Array(bahnen.filter { $0.gruppe != nil && $0.verbrauch >= 0.1 }.sorted { $0.verbrauch > $1.verbrauch }.prefix(3)) }
+    func posten(_ id: Posten.ID) -> Posten { rangliste[id] }
+    func posten(_ gruppe: Gruppe) -> [Posten] { rangliste.liste(nach: .kerne) { $0 == gruppe } }
+    var hintere: [Posten] { rangliste.liste(nach: .kerne).filter(\.stehtHinten) }
+
+    enum Abschied { case keiner, laeuft, klemmt }
+
+    func abschied(_ posten: Posten) -> Abschied {
+        guard let beendet = beendete[posten.id], !beendet.prozesse.isDisjoint(with: posten.eigene) else { return .keiner }
+        return beendet.seit.duration(to: .now) < .seconds(6) ? .laeuft : .klemmt
+    }
+
+    func beende(_ posten: Posten) {
+        // Was seit dem ersten Versuch neu gestartet ist, klemmt nicht.
+        let klemmende = abschied(posten) == .klemmt ? beendete[posten.id]?.prozesse.intersection(posten.eigene) : nil
+        posten.beende(klemmende ?? posten.eigene, sofort: klemmende != nil)
+        beendete[posten.id] = (.now, klemmende ?? posten.eigene)
+    }
+
+    func verabschiede() async { await messung.beende() }
+
+    func betreibe() async {
+        // Sonst legt macOS die App bei verdecktem Fenster schlafen, und der Verlauf bekäme Lücken.
+        let betrieb = ProcessInfo.processInfo.beginActivity(options: .userInitiatedAllowingIdleSystemSleep, reason: "Messen")
+        defer { ProcessInfo.processInfo.endActivity(betrieb) }
+        await messung.beginne(mit: dauerhafte)
+        async let messen: Void = miss()
+        async let beschriften: Void = beschrifte()
+        _ = await (messen, beschriften)
+    }
+
+    private func miss() async {
+        while !Task.isCancelled {
+            if let neu = await messung.messen() {
+                uebernimm(neu)
+                try? await Task.sleep(for: .seconds(2))
+                for _ in 0..<8 where !halle.istZuSehen { try? await Task.sleep(for: .seconds(1), tolerance: .milliseconds(200)) }
+            } else {
+                try? await Task.sleep(for: .milliseconds(700))
+            }
+        }
+    }
+
+    func uebernimm(_ neu: Stand, um zeit: Date = .now) {
+        let alter = zeit.timeIntervalSince(gemessenUm), neuBeginnen = stand == nil || alter > Verlauf.laengsterAbstand
+        let sekunden = max(2, alter), istVerdeckt = !halle.istZuSehen && !spieltFilm
+        simulation.uebernimm(neu, neuBeginnen: neuBeginnen, nach: sekunden, ohneZuschauer: istVerdeckt)
+        rangliste.uebernimm(neu, neuBeginnen: stand == nil || (neuBeginnen && !zeigerAufListe), haeltStill: zeigerAufListe, nach: sekunden)
+        verlauf.merke(simulation.bahnen.map { ($0.gruppe, $0.wollenRechnen) }, um: zeit)
+        stand = neu
+        gemessenUm = zeit
+        if neuBeginnen { stauwache = Stauwache() }
+        let wartende = simulation.bahnen.reduce(0) { $0 + $1.wollenRechnen }
+        if stauwache.merke(wartende, kerne: neu.auslastung.count, um: zeit) { beiStau(wartende, neu.auslastung.count) }
+        if neuBeginnen {
+            laufeVor()
+        } else if istVerdeckt {
+            brauchtVorlauf = true
+            beschrifte(um: zeit)
+        }
+    }
+
+    /// Damit schon jemand an den Schaltern steht, wenn das Fenster nach vorn kommt.
+    private func laufeVor() {
+        brauchtVorlauf = false
+        for _ in 0..<200 { simulation.weiter(um: 0.05) }
+        halle.zeige(simulation)
+        beschrifte(um: gemessenUm)
+    }
+
+    private func beschrifte() async {
+        while !Task.isCancelled {
+            if halle.istZuSehen {
+                halle.tageslicht = Tageslicht(um: .now)
+                beschrifte(um: .now)
+            } else {
+                zuSehenSeit = .now
+            }
+            try? await Task.sleep(for: .milliseconds(300), tolerance: .milliseconds(50))
+        }
+    }
+
+    func beschrifte(um jetzt: Date) {
+        let alter = jetzt.timeIntervalSince(gemessenUm), haengt = min(alter, jetzt.timeIntervalSince(zuSehenSeit)) > Self.haengtNach
+        var neu = Anzeige(alter: haengt || alter > Verlauf.laengsterAbstand ? Int(alter) : nil, haengt: haengt)
+        if stand != nil {
+            halle.beschrifte(simulation)
+            neu.wollenRechnen = simulation.bahnen.reduce(0) { $0 + $1.wollenRechnen }
+            neu.amMeisten = simulation.amMeisten.flatMap { simulation.bahnen[$0].gruppe }
+            neu.kerne = simulation.amMeisten.map { simulation.bahnen[$0].verbrauch.alsKerne } ?? ""
+        }
+        if neu != anzeige { anzeige = neu }
+        if jetzt.timeIntervalSince(menueschildSeit) > 10, imMenueschild != neu.wollenRechnen {
+            imMenueschild = neu.wollenRechnen
+            menueschildSeit = jetzt
+        }
+    }
+
+    func bewege(um dauer: Double) {
+        simulation.weiter(um: max(0, min(dauer, 0.05)))
+        halle.zeige(simulation)
+    }
+}

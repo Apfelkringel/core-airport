@@ -1,0 +1,5 @@
+.build/
+Video/
+__pycache__/
+.DS_Store
+Laufwege/liblaufwege.dylib.cache/

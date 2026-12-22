@@ -1,0 +1,116 @@
+//! Die Wege zwischen den Absperrbändern, in Bahnkoordinaten: `quer` ab der linken Kante der Bahn, `tief` ab ihrem vorderen Ende.
+//!
+//! `bauen.sh` macht daraus nur dann eine Bibliothek, wenn AnTT beweist, dass kein Schritt ein Band kreuzt. Die Seitenbänder stehen bei
+//! `quer` 0 und BREITE, die Querbänder nach jeder REIHENTIEFE. Sie lassen abwechselnd links und rechts einen DURCHGANG.
+
+#![total]
+
+const BREITE: u32 = 104;
+const DURCHGANG: u32 = 40;
+const REIHENTIEFE: u32 = 54;
+const REIHEN: u32 = 6;
+const JE_REIHE: u32 = 3;
+const PLATZBREITE: u32 = 32;
+const BAHNABSTAND: u32 = 156;
+const PLAETZE: u32 = 18;
+const WENDEPUNKT: i32 = 348;
+
+/// Nach diesen Maßen zeichnet die App die Bänder.
+#[repr(C)]
+pub struct Masse {
+    pub breite: u32,
+    pub durchgang: u32,
+    pub reihentiefe: u32,
+    pub reihen: u32,
+    pub je_reihe: u32,
+    pub platzbreite: u32,
+    pub bahnabstand: u32,
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn laufweg_masse() -> Masse {
+    Masse {
+        breite: BREITE,
+        durchgang: DURCHGANG,
+        reihentiefe: REIHENTIEFE,
+        reihen: REIHEN,
+        je_reihe: JE_REIHE,
+        platzbreite: PLATZBREITE,
+        bahnabstand: BAHNABSTAND,
+    }
+}
+
+#[repr(C)]
+pub struct Ort {
+    pub quer: i32,
+    pub tief: i32,
+}
+
+#[repr(C)]
+pub struct Schritt {
+    pub von: Ort,
+    pub nach: Ort,
+}
+
+/// Platz 0 steht ganz vorn. Jede zweite Reihe läuft andersherum.
+fn platz(nummer: u32) -> Ort
+    requires { nummer < types.PLAETZE }
+    ensures reihe { result.tief ≡ pos (types.REIHENTIEFE * (nummer / types.JE_REIHE) + 38) }
+    ensures hin { (nummer / types.JE_REIHE % 2 ≡ 0) → (result.quer ≡ pos (20 + types.PLATZBREITE * (nummer % types.JE_REIHE))) }
+    ensures her { (nummer / types.JE_REIHE % 2 ≡ 1) → (result.quer ≡ pos (84 - types.PLATZBREITE * (nummer % types.JE_REIHE))) }
+{
+    let reihe = nummer / JE_REIHE;
+    let stelle = nummer % JE_REIHE;
+    let spalte = if reihe % 2 == 0 { stelle } else { JE_REIHE - 1 - stelle };
+    Ort { quer: (20 + PLATZBREITE * spalte) as i32, tief: (REIHENTIEFE * reihe + 38) as i32 }
+}
+
+/// Der Schritt auf den Platz `nummer`, vom Platz dahinter oder beim letzten vom Eingang der Bahn.
+#[unsafe(no_mangle)]
+pub extern "C" fn laufweg_vorruecken(nummer: u32) -> Schritt
+    ensures zwischen_den_seitenbaendern {
+        (pos 0 <ℤ result.von.quer) × (result.von.quer <ℤ pos types.BREITE) × (pos 0 <ℤ result.nach.quer) × (result.nach.quer <ℤ pos types.BREITE)
+    }
+    ensures in_der_reihe {
+        ((nummer + 1 < types.PLAETZE) × (nummer / types.JE_REIHE ≡ (nummer + 1) / types.JE_REIHE)) → (result.von.tief ≡ result.nach.tief)
+    }
+    ensures durch_den_rechten_durchgang {
+        ((nummer + 1 < types.PLAETZE) × (nummer % types.JE_REIHE ≡ 2) × (nummer / types.JE_REIHE % 2 ≡ 0)) → ((result.von.quer ≡ result.nach.quer) × (pos (types.BREITE - types.DURCHGANG) <ℤ result.von.quer))
+    }
+    ensures durch_den_linken_durchgang {
+        ((nummer % types.JE_REIHE ≡ 2) × (nummer / types.JE_REIHE % 2 ≡ 1)) → ((result.von.quer ≡ result.nach.quer) × (result.von.quer <ℤ pos types.DURCHGANG))
+    }
+{
+    if nummer < PLAETZE - 1 {
+        Schritt { von: platz(nummer + 1), nach: platz(nummer) }
+    } else {
+        Schritt { von: Ort { quer: 20, tief: 480 }, nach: platz(PLAETZE - 1) }
+    }
+}
+
+/// Von Platz 0 aus der Bahn heraus zu den Schaltern.
+#[unsafe(no_mangle)]
+pub extern "C" fn laufweg_hinaus() -> Schritt
+    ensures durch_den_linken_durchgang {
+        (result.von.quer ≡ result.nach.quer) × (pos 0 <ℤ result.von.quer) × (result.von.quer <ℤ pos types.DURCHGANG)
+    }
+{
+    let von = platz(0);
+    let quer = von.quer;
+    Schritt { von, nach: Ort { quer, tief: -20 } }
+}
+
+/// Der Rückweg vom Schalter: erst im Gang neben der Bahn nach hinten, dann hinter den Bändern zu ihrem Eingang.
+#[unsafe(no_mangle)]
+pub extern "C" fn laufweg_zurueck(nummer: u32) -> Schritt
+    ensures im_gang {
+        (nummer ≡ 0) → ((pos 0 <ℤ result.von.quer +ℤ pos (types.BAHNABSTAND - types.BREITE)) × (result.von.quer <ℤ pos 0) × (result.von.quer ≡ result.nach.quer))
+    }
+    ensures hinter_den_baendern { (0 < nummer) → ((pos (types.REIHEN * types.REIHENTIEFE) <ℤ result.von.tief) × (result.von.tief ≡ result.nach.tief)) }
+{
+    if nummer == 0 {
+        Schritt { von: Ort { quer: -26, tief: -20 }, nach: Ort { quer: -26, tief: WENDEPUNKT } }
+    } else {
+        Schritt { von: Ort { quer: -26, tief: WENDEPUNKT }, nach: Ort { quer: 20, tief: WENDEPUNKT } }
+    }
+}

@@ -1,0 +1,63 @@
+import Flughafen
+import SwiftUI
+
+struct Menueschild: View {
+    let leitstand: Leitstand
+
+    var body: some View {
+        let wartende = leitstand.imMenueschild
+        Image(systemName: "airplane.departure").accessibilityLabel(wort(de: "Kernflughafen", en: "Core Airport"))
+        if wartende > ProcessInfo.processInfo.activeProcessorCount { Text(verbatim: "\(wartende)").monospacedDigit() }
+    }
+}
+
+struct Menueleiste: View {
+    let leitstand: Leitstand
+    let meldung: Staumeldung
+    @Environment(\.openWindow) private var oeffne
+
+    var body: some View {
+        if let stand = leitstand.stand {
+            Text(wort(de: "\(leitstand.anzeige.wollenRechnen) wollen auf \(stand.auslastung.count) Kerne", en: "\(leitstand.anzeige.wollenRechnen) want one of \(stand.auslastung.count) cores"))
+            ForEach(leitstand.vielrechner.compactMap { bahn in bahn.gruppe.map { (gruppe: $0, kerne: bahn.verbrauch.alsKerne) } }, id: \.gruppe) { eintrag in
+                Menu("\(eintrag.gruppe.titel)  \(eintrag.kerne)") { wahl(eintrag.gruppe) }
+            }
+            let geister = leitstand.geister.filter { leitstand.abschied($0) == .keiner }
+            if !geister.isEmpty {
+                Button(wort(de: "Geisterbrowser beenden …", en: "Quit Ghost Browsers…")) {
+                    zeige()
+                    leitstand.frage = geister
+                }
+            }
+            let hintere = leitstand.hintere
+            if !hintere.isEmpty { Button(wort(de: "Alle vorlassen", en: "Bring All Forward")) { leitstand.stelle(hintere, hinten: false) } }
+            Divider()
+        }
+        Staumelder(meldung: meldung)
+        Button(wort(de: "Kernflughafen zeigen", en: "Show Core Airport")) { zeige() }
+        Button(wort(de: "Beenden", en: "Quit")) { NSApplication.shared.terminate(nil) }.keyboardShortcut("q")
+    }
+
+    @ViewBuilder private func wahl(_ gruppe: Gruppe) -> some View {
+        Button(wort(de: "Zeigen", en: "Show")) {
+            leitstand.zeige(gruppe)
+            zeige()
+        }
+        let angreifbare = leitstand.posten(gruppe).filter(\.istAngreifbar)
+        if !angreifbare.isEmpty {
+            let alleHinten = angreifbare.allSatisfy(\.stehtHinten)
+            Button(alleHinten ? wort(de: "Vorlassen", en: "Bring Forward") : wort(de: "Nach hinten", en: "Send to Back")) { leitstand.stelle(angreifbare, hinten: !alleHinten) }
+        }
+    }
+
+    private func zeige() {
+        oeffne(id: "halle")
+        NSApplication.shared.activate()
+    }
+}
+
+struct Staumelder: View {
+    let meldung: Staumeldung
+
+    var body: some View { Toggle(wort(de: "Bei Stau melden", en: "Notify Me About Jams"), isOn: Binding { meldung.istAn } set: { meldung.schalte($0) }) }
+}

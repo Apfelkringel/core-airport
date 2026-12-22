@@ -1,0 +1,412 @@
+import CoreGraphics
+import Darwin
+import Foundation
+import QuartzCore
+import Testing
+@testable import Flughafen
+@testable import Kernflughafen
+
+private let agenten = Gruppe.app("T3 Code"), laden = Gruppe.vorhaben("laden"), chrome = Gruppe.app("Google Chrome")
+
+private func posten(_ gruppe: Gruppe, _ pfad: String = "/x", wollenRechnen: Int = 0, kerne: Double = 0) -> Posten {
+    var posten = Posten(.init(gruppe: gruppe, programm: Programm(pfad: pfad)))
+    posten.exemplare = 1
+    posten.wollenRechnen = wollenRechnen
+    posten.kerne = kerne
+    return posten
+}
+
+private func stand(_ posten: [Posten]) -> Stand { Stand(auslastung: Array(repeating: 1, count: 10), posten: posten, ausgelagertGB: 0) }
+
+private func stand(_ anzahl: [Gruppe: Int], verbrauch: [Gruppe: Double]) -> Stand {
+    stand(Set(anzahl.keys).union(verbrauch.keys).map { posten($0, wollenRechnen: anzahl[$0, default: 0], kerne: verbrauch[$0, default: 0]) })
+}
+
+private struct Zuschauer {
+    var simulation = Simulation()
+    var bedient: [Gruppe: Int] = [:]
+    private var orte: [Figur.ID: CGPoint] = [:]
+    private var gaeste: Set<Figur.ID> = []
+    private static let bild = 1.0 / 30
+
+    mutating func schauZu(sekunden: Int) {
+        for _ in 0..<(sekunden * 30) {
+            simulation.weiter(um: Self.bild)
+            var neueOrte: [Figur.ID: CGPoint] = [:]
+            for person in simulation.personen {
+                let ort = person.ort
+                neueOrte[person.id] = ort
+                guard let vorher = orte[person.id], vorher != ort else { continue }
+                #expect(hypot(ort.x - vorher.x, ort.y - vorher.y) <= Person.hoechsttempo * Self.bild + 0.01, "Niemand springt")
+                #expect(!Self.baender.contains { kreuzt($0, (vorher, ort)) }, "Niemand geht durch ein Absperrband")
+                #expect(Self.baender.allSatisfy { abstand(ort, $0) >= 15 }, "Niemand streift ein Absperrband, eine Figur ist 30 breit")
+            }
+            orte = neueOrte
+            for bahn in simulation.bahnen {
+                let stellen = bahn.schlange.map(\.stelle)
+                #expect(zip(stellen, stellen.dropFirst()).allSatisfy { $0 - $1 >= Hallenplan.platzbreite - 0.01 }, "Alle halten Abstand")
+            }
+            let jetzt = simulation.schalter.compactMap(\.gast)
+            for gast in jetzt where !gaeste.contains(gast.id) { bedient[simulation.bahnen[gast.figur.bahn].gruppe!, default: 0] += 1 }
+            gaeste = Set(jetzt.map(\.id))
+        }
+    }
+
+    private static let baender: [(CGPoint, CGPoint)] = (0..<Hallenplan.bahnen).flatMap { bahn in
+        let breite = Hallenplan.bahnbreite, ende = Double(Hallenplan.reihen) * Hallenplan.reihentiefe
+        let seiten = [0, breite].map { (Hallenplan.punkt(bahn, quer: $0, tief: 0), Hallenplan.punkt(bahn, quer: $0, tief: ende)) }
+        return seiten + (0...Hallenplan.reihen).flatMap { reihe in
+            let durchgang = Hallenplan.durchgang(vor: reihe), tief = Double(reihe) * Hallenplan.reihentiefe
+            return [(0, durchgang.lowerBound), (durchgang.upperBound, breite)].filter { $0.0 < $0.1 }.map {
+                (Hallenplan.punkt(bahn, quer: $0.0, tief: tief), Hallenplan.punkt(bahn, quer: $0.1, tief: tief))
+            }
+        }
+    }
+}
+
+private func abstand(_ p: CGPoint, _ g: (CGPoint, CGPoint)) -> Double {
+    let (dx, dy) = (g.1.x - g.0.x, g.1.y - g.0.y)
+    let anteil = max(0, min(1, ((p.x - g.0.x) * dx + (p.y - g.0.y) * dy) / (dx * dx + dy * dy)))
+    return hypot(p.x - g.0.x - anteil * dx, p.y - g.0.y - anteil * dy)
+}
+
+private func kreuzt(_ a: (CGPoint, CGPoint), _ b: (CGPoint, CGPoint)) -> Bool {
+    func seite(_ p: CGPoint, _ g: (CGPoint, CGPoint)) -> Double {
+        (g.1.x - g.0.x) * (p.y - g.0.y) - (g.1.y - g.0.y) * (p.x - g.0.x)
+    }
+    return seite(a.0, b) * seite(a.1, b) < 0 && seite(b.0, a) * seite(b.1, a) < 0
+}
+
+@Test func bahnenFolgenDerMessung() {
+    var halle = Zuschauer()
+    halle.simulation.uebernimm(stand([agenten: 20, .macos: 3], verbrauch: [agenten: 8, .macos: 2]), neuBeginnen: true)
+    halle.schauZu(sekunden: 20)
+    let phasen: [(ziel: [Gruppe: Int], verbrauch: [Gruppe: Double])] = [
+        ([agenten: 60, chrome: 5], [agenten: 9, chrome: 1]),
+        ([agenten: 4, .macos: 40], [agenten: 0.5, .macos: 9.5]),
+        ([agenten: 1, chrome: 0], [agenten: 8, chrome: 0.3]),
+    ]
+    for (ziel, verbrauch) in phasen {
+        for _ in 0..<20 {
+            halle.simulation.uebernimm(stand(ziel, verbrauch: verbrauch), neuBeginnen: false)
+            halle.schauZu(sekunden: 3)
+        }
+        for bahn in halle.simulation.bahnen {
+            let (gezaehlt, kerne) = bahn.gruppe.map { (ziel[$0, default: 0], verbrauch[$0, default: 0]) } ?? (0, 0)
+            #expect(abs(bahn.wollenRechnen - max(gezaehlt, Int(kerne.rounded(.up)))) <= 1, "\(String(describing: bahn.gruppe))")
+            #expect(bahn.anzahl == bahn.wollenRechnen, "Auf dem Schild steht, wie viele da sind: \(String(describing: bahn.gruppe))")
+        }
+    }
+}
+
+@Test func schalterBedienenNachRechenzeit() {
+    var halle = Zuschauer()
+    let verbrauch: [Gruppe: Double] = [agenten: 5, laden: 2.5, chrome: 0.5, .macos: 2]
+    halle.simulation.uebernimm(stand([agenten: 50, laden: 30, .macos: 20], verbrauch: verbrauch), neuBeginnen: true)
+    halle.schauZu(sekunden: 400)
+    let gesamt = Double(halle.bedient.values.reduce(0, +))
+    #expect(gesamt > 600)
+    for (gruppe, kerne) in verbrauch {
+        #expect(abs(Double(halle.bedient[gruppe, default: 0]) / gesamt - kerne / 10) < 0.03, "\(gruppe)")
+    }
+}
+
+@Test func hintenHeisstNurLangsameSchalter() {
+    var simulation = Simulation()
+    var hintere = posten(laden, wollenRechnen: 20, kerne: 4)
+    hintere.anordnungen = [hintere.id]
+    let andere = [posten(agenten, wollenRechnen: 20, kerne: 4), posten(.macos, wollenRechnen: 9, kerne: 2)]
+    simulation.uebernimm(Stand(auslastung: Array(repeating: 1, count: 10), sparkerne: 6, posten: andere + [hintere], ausgelagertGB: 0), neuBeginnen: true)
+    var gaeste: [Bool: Int] = [:]
+    for _ in 0..<(120 * 30) {
+        simulation.weiter(um: 1.0 / 30)
+        for schalter in simulation.schalter {
+            guard let gast = schalter.gast, simulation.bahnen[gast.figur.bahn].gruppe == laden else { continue }
+            gaeste[schalter.istLangsam, default: 0] += 1
+        }
+    }
+    #expect(gaeste[true, default: 0] > 1000)
+    #expect(gaeste[false] == nil)
+}
+
+@Test(arguments: [("2026-12-22T11:00:00Z", 0.0, 0.0), ("2026-12-22T15:10:00Z", 1, 0), ("2026-12-22T18:00:00Z", 1, 1), ("2026-06-21T17:00:00Z", 0, 0), ("2026-06-21T22:00:00Z", 1, 1)])
+func draussenIstEsSoHellWieInWirklichkeit(zeit: String, abendrot: Double, nacht: Double) throws {
+    let licht = Tageslicht(um: try Date(zeit, strategy: .iso8601), in: try #require(TimeZone(identifier: "Europe/Berlin")))
+    #expect(abs(licht.abendrot - abendrot) < 0.2 && abs(licht.nacht - nacht) < 0.2, "\(licht)")
+}
+
+@Test func prozesseLandenBeiIhremVorhaben() throws {
+    let zeilen = [
+        "50 1 S 0:01.00 2048 /Applications/Google Chrome.app/Contents/MacOS/Google Chrome --user-data-dir=/var/folders/x/test",
+        "51 50 R 1:02.50 2048 /Applications/Google Chrome.app/Contents/MacOS/Google Chrome Helper --type=renderer --key=geheim",
+        "60 1 R 0:00.10 2048 /usr/libexec/trustd --agent",
+        "70 1 S 0:00.10 2048 /Applications/T3 Code (Nightly).app/Contents/MacOS/T3 Code (Nightly)",
+        "71 70 R 0:00.10 2048 claude",
+        "72 71 R 0:00.10 2048 /Applications/Google Chrome.app/Contents/MacOS/Google Chrome --headless",
+        "80 1 R 0:00.10 2048 /opt/runner/bin/python3",
+        "90 1 R 0:00.10 2048 /opt/homebrew/bin/redis-server",
+        "73 71 R 0:00.10 2048 /opt/homebrew/bin/node pruefe.mjs",
+        "74 72 R 0:00.10 2048 /Applications/Google Chrome.app/Contents/MacOS/Google Chrome Helper --type=renderer",
+        "91 1 R 0:00.10 2048 /opt/homebrew/bin/python3",
+        "92 1 R 0:00.10 2048 /opt/homebrew/bin/python3",
+        "93 1 R 0:00.10 2048 /Volumes/X/Lager/apps/Google Chrome.app/Contents/MacOS/Google Chrome",
+        "94 93 R 0:00.10 2048 /Volumes/X/Lager/apps/Google Chrome.app/Contents/MacOS/Google Chrome Helper --type=renderer",
+    ]
+    let prozesse = Dictionary(uniqueKeysWithValues: zeilen.compactMap { Prozess(zeile: $0[...]) }.map { ($0.pid, $0) })
+    var orte = [71: "/Volumes/X/T3-Code-Home/worktrees/laden/kasse", 80: "/Volumes/X/actions-runner-1/_work/Laden-app/Laden-app",
+                73: "/Volumes/X/SDKS/rattle/arbeit-mj6omwqx/absender", 91: "/Volumes/X/SDKS/rattle/arbeit-mj6omwqx/laden/web", 92: "/Volumes/X/SDKS/rattle/arbeit-mj6omwqx/absender"]
+        .compactMapValues { Arbeitsort($0, home: "/Users/ich") }
+    var vorhaben = Vorhabenliste()
+    vorhaben.vereinheitliche(&orte)
+    var zuordnung = Zuordnung(prozesse, orte: orte)
+    let erwartet: [Int: Gruppe] = [51: .geister, 60: .macos, 70: .app("T3 Code (Nightly)"), 71: laden, 72: laden, 80: laden, 90: .rest,
+                                    73: laden, 74: laden, 91: laden, 92: .vorhaben("rattle"), 93: .app("Google Chrome")]
+    for (pid, gruppe) in erwartet { #expect(zuordnung.ergebnis(try #require(prozesse[pid])).gruppe == gruppe, "\(pid)") }
+    #expect(prozesse[51]?.rechenzeit == 62.5)
+    for (pid, soll) in [72: true, 74: true, 93: false, 94: false] { #expect(zuordnung.istFerngesteuert(try #require(prozesse[pid])) == soll, "\(pid)") }
+}
+
+@Test func bahnenEntstehenUndVerschwinden() {
+    var halle = Zuschauer()
+    func miss(_ verbrauch: [Gruppe: Double], runden: Int) -> [Gruppe?] {
+        for runde in 0..<runden {
+            halle.simulation.uebernimm(stand(verbrauch.mapValues { Int($0 * 3) }, verbrauch: verbrauch), neuBeginnen: runde == 0 && halle.simulation.schalter.isEmpty)
+            halle.schauZu(sekunden: 2)
+            for i in halle.simulation.bahnen.indices where halle.simulation.bahnen[i].gruppe != nil {
+                #expect(halle.simulation.flugzeug(i) == .amGate(i), "Boarding nur, solange das Flugzeug am Gate steht")
+            }
+        }
+        return halle.simulation.bahnen.map(\.gruppe)
+    }
+    let vier = Dictionary(uniqueKeysWithValues: (1...4).map { (Gruppe.vorhaben("v\($0)"), 2.0) })
+    let anfangs = miss(vier, runden: 3)
+    #expect(anfangs[0] == nil && anfangs[1...4].allSatisfy { vier[$0!] != nil })
+
+    let voll = miss(vier.merging([.app("Neu"): 1.5, .app("Fast"): 1.7]) { $1 }, runden: 20)
+    #expect(Array(voll[1...4]) == Array(anfangs[1...4]))
+    #expect(voll[0] == .app("Neu") || voll[0] == .app("Fast"))
+
+    let danach = miss([.geister: 1, .vorhaben("riese"): 6], runden: 60)
+    #expect(danach[0] == .geister)
+    #expect(danach.contains(.vorhaben("riese")))
+    #expect(danach.count { $0 == nil } == 3, "Beendete Vorhaben räumen ihre Bahn")
+}
+
+@Test func ohneZuschauerStehtAllesSofortRichtig() {
+    let bleibt = Gruppe.vorhaben("bleibt"), geht = Gruppe.vorhaben("geht"), kommt = Gruppe.vorhaben("kommt")
+    var simulation = Simulation()
+    simulation.uebernimm(stand([bleibt: 6, geht: 9, .macos: 2], verbrauch: [bleibt: 3, geht: 4, .macos: 1]), neuBeginnen: true)
+    let platz = simulation.bahn(bleibt)
+    for _ in 0..<8 {
+        simulation.uebernimm(stand([bleibt: 6, kommt: 12, .macos: 2], verbrauch: [bleibt: 3, kommt: 5, .macos: 1]), neuBeginnen: false, nach: 10, ohneZuschauer: true)
+        for bahn in simulation.bahnen { #expect(bahn.anzahl == bahn.wollenRechnen && !bahn.boardingBeendet) }
+    }
+    #expect(simulation.bahn(bleibt) == platz, "Wer bleibt, wechselt die Bahn nicht")
+    #expect(simulation.bahnen[simulation.bahn(kommt)].wollenRechnen == 12)
+    #expect(!simulation.bahnen.contains { $0.gruppe == geht })
+}
+
+@Test func figurenTragenDasRichtigeLogo() {
+    let chrome = Programm(pfad: "/Applications/Google Chrome.app/Contents/Frameworks/Helpers/Google Chrome Helper.app/Contents/MacOS/Google Chrome Helper")
+    #expect(chrome.name == "Google Chrome")
+    #expect(chrome.logos.first == .app(pfad: "/Applications/Google Chrome.app"))
+    let python = Programm(pfad: "/opt/homebrew/Frameworks/Python.framework/Versions/3.15/Resources/Python.app/Contents/MacOS/Python")
+    #expect(python.name == "Python")
+    #expect(Programm(pfad: "/usr/libexec/trustd").logos == [.symbol("apple.logo")])
+    #expect(Programm(pfad: "/opt/bin/pad_reconnect").istNamenlos)
+    #expect(Programm(pfad: "/usr/libexec/fseventsd").name == "Dateiüberwachung")
+    #expect(chrome.ferngesteuert?.name == "Testbrowser" && python.ferngesteuert == nil)
+    #expect(Programm(pfad: "/opt/homebrew/Cellar/go/1.26/libexec/pkg/tool/darwin_arm64/compile") == Programm(pfad: "/opt/homebrew/bin/go"))
+    #expect(Programm(pfad: "/private/var/folders/x/T/go-build12/b001/auth.test").name == "Go-Tests")
+    #expect(Programm(pfad: "/Users/ich/laden/target/debug/deps/laden_tests-4a0e466c281a88fc").name == "Rust-Tests")
+    #expect(Programm(pfad: "/bin/cat") == Programm(pfad: "/opt/homebrew/bin/bash"), "Gleicher Name heißt eine Zeile")
+
+    var simulation = Simulation()
+    for (anzahl, neu) in [([chrome: 9, python: 3], true), ([chrome: 2, python: 10], false)] {
+        let gemessen = anzahl.map { programm, zahl in
+            var posten = Posten(.init(gruppe: .rest, programm: programm))
+            posten.wollenRechnen = zahl
+            posten.kerne = 1.5
+            posten.exemplare = 4
+            posten.speicherGB = programm == chrome ? 3 : 1
+            return posten
+        }
+        for runde in 0..<40 {
+            simulation.uebernimm(stand(gemessen), neuBeginnen: neu && runde == 0)
+            for _ in 0..<90 { simulation.weiter(um: 1.0 / 30) }
+        }
+        for (programm, soll) in anzahl {
+            #expect(abs(simulation.personen.count { $0.figur.programm == programm } - soll) <= 2, "\(programm.name)")
+        }
+        #expect(simulation.personen.allSatisfy { ($0.figur.koffer > 0) == ($0.figur.programm == chrome) }, "Koffer ab einem halben Gigabyte je Prozess")
+    }
+}
+
+@Test func beendeteKinderZaehlenNurEinmal() {
+    var buch = Zeitbuch()
+    func miss(_ zeiten: [Int: Rechenzeit]) -> Double? { buch.verbrauch(bis: zeiten)[10] }
+    func eltern(_ kinder: Double) -> Rechenzeit { Rechenzeit(elternPID: 1, eigene: 5, kinder: kinder) }
+    func kind(von pid: Int, _ eigene: Double, beendet: Bool = false) -> Rechenzeit { Rechenzeit(elternPID: pid, eigene: eigene, kinder: beendet ? nil : 0, istBeendet: beendet) }
+
+    _ = miss([10: eltern(0), 11: kind(von: 10, 3600), 12: kind(von: 11, 7200), 13: kind(von: 10, 500), 14: kind(von: 10, 900)])
+    #expect(miss([10: eltern(10_802), 13: kind(von: 10, 0, beendet: true), 14: kind(von: 10, 900)]) == 2, "Kind und Enkel enden zugleich")
+    #expect(miss([10: eltern(11_302), 14: kind(von: 10, 900)]) == 0, "Ein beendetes Kind wird später abgeholt")
+    #expect(miss([10: eltern(11_302)]) == 0)
+    #expect(miss([10: eltern(12_203)]) == 1, "Die Gutschrift kommt erst eine Messung später")
+    #expect(miss([10: eltern(12_207)]) == 4, "Kurze Befehle zählen beim Elternprozess")
+}
+
+@Test func ranglisteBleibtRuhig() {
+    var liste = Rangliste()
+    func miss(_ a: Double, _ b: Double, neu: Bool = false, still: Bool = false) -> [String] {
+        for _ in 0..<8 { liste.uebernimm(stand([posten(.rest, "/a", kerne: a), posten(.rest, "/b", kerne: b)]), neuBeginnen: neu, haeltStill: still) }
+        return liste.liste(nach: .kerne).map(\.id.programm.name)
+    }
+    #expect(miss(2, 1, neu: true) == ["a", "b"])
+    #expect(miss(2, 2.2) == ["a", "b"], "Wer nur knapp vorn liegt, überholt nicht")
+    #expect(miss(1, 4, still: true) == ["a", "b"], "Unter dem Zeiger wechselt niemand")
+    #expect(miss(1, 4) == ["b", "a"])
+
+    func pausiere(_ messungen: Int) -> [String] {
+        for _ in 0..<messungen { liste.uebernimm(stand([posten(.rest, "/b", kerne: 4)]), neuBeginnen: false, haeltStill: false) }
+        return liste.liste(nach: .kerne).map(\.id.programm.name)
+    }
+    #expect(pausiere(20) == ["b", "a"], "Wer kurz Pause macht, behält seine Zeile")
+    #expect(pausiere(40) == ["b"])
+
+    var wartender = posten(.rest, "/c", kerne: 0)
+    wartender.wollenRechnen = 2
+    liste.uebernimm(stand([posten(.rest, "/a", kerne: 1), wartender]), neuBeginnen: true, haeltStill: false)
+    #expect(liste.liste(nach: .kerne).map(\.id.programm.name) == ["a", "c"], "Wer ansteht, fehlt nicht in der Liste")
+}
+
+@Test func heuteZaehltAuchWasNichtMehrLaeuft() throws {
+    let abends = try Date("2026-12-22T23:30:00+01:00", strategy: .iso8601), fertig = posten(laden, "/a", kerne: 3), laeuft = posten(laden, "/b", kerne: 0.5)
+    var bilanz = Tagesbilanz(um: abends)
+    bilanz.zaehle([fertig, laeuft], ueber: 600, um: abends)
+    bilanz.zaehle([laeuft], ueber: 600, um: abends)
+    var liste = Rangliste(), jetzt = stand([laeuft])
+    jetzt.heute = bilanz.kernsekunden
+    liste.uebernimm(jetzt, neuBeginnen: true, haeltStill: false)
+    #expect(liste.liste(nach: .heute).map(\.heute) == [1800, 600])
+    #expect(liste.liste(nach: .kerne).map(\.id) == [laeuft.id])
+    bilanz.zaehle([laeuft], ueber: 60, um: abends.addingTimeInterval(86_400))
+    #expect(bilanz.kernsekunden == [laeuft.id: 30], "Ein neuer Tag beginnt bei null")
+}
+
+@Test func einStauWirdEinmalGemeldet() {
+    var wache = Stauwache()
+    let beginn = Date.now
+    func melden(_ wartende: Int, _ sekunden: Range<Int>) -> Int { sekunden.count { wache.merke(wartende, kerne: 10, um: beginn.addingTimeInterval(Double($0))) } }
+    #expect(melden(25, 0..<50) == 0, "Kurzes Gedränge ist kein Stau")
+    #expect(melden(15, 50..<60) == 0)
+    #expect(melden(25, 60..<300) == 1)
+    #expect(melden(8, 300..<330) + melden(25, 330..<500) == 0, "Eine kurze Lücke macht keinen neuen Stau")
+    #expect(melden(8, 500..<600) + melden(25, 600..<700) == 1)
+}
+
+@Test(arguments: [
+    ("/Volumes/X/T3-Code-Home/worktrees/laden/neue-kasse/web", "laden", "neue-kasse"),
+    ("/Volumes/X/Active/Wetter/_umfeld/worktrees/karte-laden", "Wetter", "karte-laden"),
+    ("/Volumes/X/T3-Code-Home/scratch/2026-12-18-lerne-rattle-961c060d", "lerne-rattle", nil),
+    ("/Volumes/X/T3-Code-Home/worktrees/scratch/t3-d94bcd98-31f53124d201e3a6/2026-12-19-baue-website-825bcc99/web", "baue-website", nil),
+    ("/Volumes/X/actions-runner-7/_work.noindex/wetter/wetter", "wetter", nil),
+    ("/Volumes/X/T3-Code-Home/worktrees/laden/t3-d7524460", "laden", nil),
+    ("/Users/ich/Developer/notizen/app", "notizen", nil), ("/Users/ich/notizen", "notizen", nil), ("/Volumes/X/SDKS/rattle/quelle", "rattle", nil),
+    ("/private/tmp/winterfilm/klang", "winterfilm", nil), ("/private/tmp/claude-501/x", nil, nil), ("/private/tmp", nil, nil),
+    ("/Volumes/X/Active/Websites/laden-web/bilder", "laden-web", nil), ("/Volumes/X/SDKS/rattle/arbeit-mj6omwqx/absender", "rattle", nil),
+    ("/Volumes/X/actions-runner-7", nil, nil), ("/Users/ich", nil, nil), ("/", nil, nil), ("/Users/ich/Library/Caches/x", nil, nil),
+] as [(String, String?, String?)])
+func ordnerSagtWoranGearbeitetWird(pfad: String, vorhaben: String?, auftrag: String?) {
+    let ort = Arbeitsort(pfad, home: "/Users/ich")
+    #expect(ort?.vorhaben == vorhaben)
+    #expect(ort?.auftrag == auftrag)
+}
+
+@Test func filmMaltHintenStehendeZuerst() throws {
+    func flaeche(_ farbe: CGColor?, tiefe: Double, _ kinder: [CALayer] = []) -> CALayer {
+        let ebene = CALayer()
+        ebene.frame = CGRect(x: 0, y: 0, width: 4, height: 4)
+        ebene.backgroundColor = farbe
+        ebene.zPosition = tiefe
+        kinder.forEach(ebene.addSublayer)
+        return ebene
+    }
+    let band = CGColor(srgbRed: 1, green: 0, blue: 0, alpha: 1), figur = CGColor(srgbRed: 0, green: 0, blue: 1, alpha: 1)
+    let halle = flaeche(nil, tiefe: 0, [flaeche(nil, tiefe: 0, [flaeche(band, tiefe: 2), flaeche(figur, tiefe: 1)])])
+    func rotanteil() throws -> UInt8 {
+        var punkte = [UInt8](repeating: 0, count: 4 * 4 * 4)
+        try punkte.withUnsafeMutableBytes {
+            let c = try #require(CGContext(data: $0.baseAddress, width: 4, height: 4, bitsPerComponent: 8, bytesPerRow: 16,
+                                           space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+            halle.render(in: c)
+        }
+        return punkte[0]
+    }
+    #expect(try rotanteil() == 0, "Von selbst malt Core Animation die Figur vor das Band")
+    halle.ordneNachTiefe()
+    #expect(try rotanteil() == 255)
+}
+
+@Test func werVorgelassenWirdVererbtKeineBremse() async throws {
+    let shell = Process(), eingabe = Pipe(), ausgabe = Pipe()
+    shell.executableURL = URL(filePath: "/bin/sh")
+    // Je Eingabezeile ein Kind, das seinen Elternprozess verliert.
+    shell.arguments = ["-c", "while read x; do (sleep 60 >/dev/null 2>&1 & echo $!); done"]
+    shell.standardInput = eingabe
+    shell.standardOutput = ausgabe
+    try shell.run()
+    func neuesKind() throws -> Ausweis {
+        try eingabe.fileHandleForWriting.write(contentsOf: Data("x\n".utf8))
+        let zeile = String(decoding: ausgabe.fileHandleForReading.availableData, as: UTF8.self)
+        return try #require(Int(zeile.trimmingCharacters(in: .whitespacesAndNewlines)).flatMap { Ausweis(pid: $0) })
+    }
+    let fremder = Process()
+    fremder.executableURL = URL(filePath: "/bin/sleep")
+    fremder.arguments = ["60"]
+    try fremder.run()
+    let fremdGebremster = try #require(Ausweis(pid: Int(fremder.processIdentifier)))
+    fremdGebremster.stelle(hinten: true)
+    var kinder: [Ausweis] = []
+    let dienst = "local.kernflughafen.bremsprobe"
+    func launchctl(_ worte: String...) throws -> String {
+        let befehl = Process(), antwort = Pipe()
+        befehl.executableURL = URL(filePath: "/bin/launchctl")
+        befehl.arguments = worte
+        befehl.standardOutput = antwort
+        befehl.standardError = FileHandle.nullDevice
+        try befehl.run()
+        befehl.waitUntilExit()
+        return String(decoding: antwort.fileHandleForReading.availableData, as: UTF8.self)
+    }
+    defer {
+        _ = try? launchctl("remove", dienst)
+        fremder.terminate()
+        kinder.filter(\.gilt).forEach { kill($0.pid, SIGKILL) }
+        shell.terminate()
+    }
+    var auftrag = posten(.vorhaben("bremsprobe"), "/bin/sh")
+    auftrag.eigene = [try #require(Ausweis(pid: Int(shell.processIdentifier)))]
+    let messung = Messung()
+
+    await messung.schickeNachHinten([auftrag])
+    _ = try launchctl("submit", "-l", dienst, "--", "/bin/sleep", "60")
+    let spaeter = try #require(Int(launchctl("list").split(separator: "\n").first { $0.hasSuffix(dienst) }?.split(separator: "\t").first ?? "").flatMap { Ausweis(pid: $0) })
+    spaeter.stelle(hinten: true)
+    kinder.append(try neuesKind())
+    #expect(Ausweis.gebremste().isSuperset(of: kinder), "Kinder erben die Bremse")
+    _ = await messung.messen()
+    kinder.append(try neuesKind())
+    await messung.lassAlleVor()
+    kinder.append(try neuesKind())
+    #expect(auftrag.eigene.isDisjoint(with: Ausweis.gebremste()))
+    #expect(kinder.map(Ausweis.gebremste().contains) == [false, false, false])
+    #expect(Ausweis.gebremste().isSuperset(of: [fremdGebremster, spaeter]), "Was jemand anders gebremst hat, bleibt gebremst")
+
+    await messung.schickeNachHinten([auftrag])
+    kinder.append(try neuesKind())
+    #expect(Ausweis.gebremste().contains(kinder[3]))
+    await Messung().raeumeAuf()
+    #expect(Ausweis.gebremste().isDisjoint(with: auftrag.eigene.union(kinder)), "Nach einem Absturz löst der nächste Start alle Bremsen")
+    #expect(Ausweis.gebremste().isSuperset(of: [fremdGebremster, spaeter]))
+}

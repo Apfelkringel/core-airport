@@ -1,0 +1,577 @@
+#![dialect(Rust)]
+
+//! Macht aus den Ereignissen eines Films die Tonspur. Alles ist hier errechnet, also frei von fremden Rechten.
+//!
+//! Aufruf: ton <ereignisse.json> <ziel.wav>
+
+use std::env;
+use std::f64::consts::PI;
+use std::fs;
+
+const RATE: f64 = 48000.0;
+
+fn proben(dauer: f64) -> usize {
+    (dauer * RATE) as usize
+}
+
+fn zeit(i: usize) -> f64 {
+    i as f64 / RATE
+}
+
+fn auslauf(t: f64, halbwert: f64) -> f64 {
+    0.5f64.powf(t / halbwert)
+}
+
+fn anlauf(t: f64, dauer: f64) -> f64 {
+    (t / dauer).clamp(0.0, 1.0)
+}
+
+fn sinus(ton: f64, t: f64) -> f64 {
+    (2.0 * PI * ton * t).sin()
+}
+
+fn klang(dauer: f64, f: impl Fn(f64) -> f64) -> Vec<f64> {
+    (0..proben(dauer)).map(|i| f(zeit(i))).collect()
+}
+
+/// Zwischen den Stützstellen gerade, davor und danach wie am Rand.
+fn linie(x: f64, stellen: &[(f64, f64)]) -> f64 {
+    let mut vorige = stellen[0];
+    for &stelle in stellen {
+        if x < stelle.0 {
+            if stelle.0 == vorige.0 {
+                return stelle.1;
+            }
+            let anteil = ((x - vorige.0) / (stelle.0 - vorige.0)).max(0.0);
+            return vorige.1 + (stelle.1 - vorige.1) * anteil;
+        }
+        vorige = stelle;
+    }
+    vorige.1
+}
+
+struct Zufall(u64);
+
+impl Zufall {
+    /// Gleichverteilt in 0..1, nach SplitMix64.
+    fn anteil(&mut self) -> f64 {
+        self.0 = self.0.wrapping_add(0x9E37_79B9_7F4A_7C15);
+        let mut z = self.0;
+        z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+        z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+        ((z ^ (z >> 31)) >> 11) as f64 / (1u64 << 53) as f64
+    }
+
+    fn zwischen(&mut self, von: f64, bis: f64) -> f64 {
+        von + (bis - von) * self.anteil()
+    }
+
+    fn weiss(&mut self, anzahl: usize) -> Vec<f64> {
+        (0..anzahl)
+            .map(|_| {
+                let weite = (-2.0 * (1.0 - self.anteil()).ln()).sqrt();
+                weite * (2.0 * PI * self.anteil()).cos()
+            })
+            .collect()
+    }
+
+    fn rauschen(&mut self, dauer: f64, tief: f64, hoch: f64) -> Vec<f64> {
+        let mut x = band(&self.weiss(proben(dauer)), tief, hoch);
+        let spitze = spitze(&x);
+        for wert in x.iter_mut() {
+            *wert /= spitze;
+        }
+        x
+    }
+}
+
+fn spitze(x: &[f64]) -> f64 {
+    x.iter().fold(0.0, |a, b| a.max(b.abs()))
+}
+
+// ---- Fourier ------------------------------------------------------------------------------------
+
+#[derive(Clone, Copy)]
+struct Komplex {
+    re: f64,
+    im: f64,
+}
+
+impl Komplex {
+    fn mal(self, b: Komplex) -> Komplex {
+        Komplex { re: self.re * b.re - self.im * b.im, im: self.re * b.im + self.im * b.re }
+    }
+}
+
+/// Schnelle Fouriertransformation für eine feste Länge, eine Zweierpotenz.
+struct Fourier {
+    /// Ab `halb` die Drehungen der Stufe, die je zwei Hälften dieser Länge verbindet. So liegt jede Stufe am Stück im Speicher.
+    drehungen: Vec<Komplex>,
+}
+
+impl Fourier {
+    fn neu(n: usize) -> Fourier {
+        let mut drehungen = vec![Komplex { re: 1.0, im: 0.0 }];
+        let mut halb = 1;
+        while halb < n {
+            for k in 0..halb {
+                let winkel = -PI * k as f64 / halb as f64;
+                drehungen.push(Komplex { re: winkel.cos(), im: winkel.sin() });
+            }
+            halb *= 2;
+        }
+        Fourier { drehungen }
+    }
+
+    fn laenge(&self) -> usize {
+        self.drehungen.len()
+    }
+
+    fn vorwaerts(&self, x: &mut [Komplex]) {
+        let mut j = 0;
+        for i in 1..x.len() {
+            let mut bit = x.len() >> 1;
+            while j & bit != 0 {
+                j ^= bit;
+                bit >>= 1;
+            }
+            j |= bit;
+            if i < j {
+                x.swap(i, j);
+            }
+        }
+        self.verbinde(x);
+    }
+
+    /// Erst jede Hälfte fertig, dann beide zusammen: So bleibt fast alles im schnellen Zwischenspeicher.
+    fn verbinde(&self, x: &mut [Komplex]) {
+        let halb = x.len() / 2;
+        if halb == 0 {
+            return;
+        }
+        let (links, rechts) = x.split_at_mut(halb);
+        self.verbinde(links);
+        self.verbinde(rechts);
+        for ((a, b), drehung) in links.iter_mut().zip(rechts.iter_mut()).zip(self.drehungen[halb..2 * halb].iter()) {
+            let gedreht = b.mal(*drehung);
+            *b = Komplex { re: a.re - gedreht.re, im: a.im - gedreht.im };
+            *a = Komplex { re: a.re + gedreht.re, im: a.im + gedreht.im };
+        }
+    }
+
+    /// Zurück in die Zeit: das Gespiegelte vorwärts rechnen und das Ergebnis wieder spiegeln.
+    fn rueckwaerts(&self, x: &mut [Komplex]) {
+        let n = x.len() as f64;
+        for wert in x.iter_mut() {
+            wert.im = -wert.im;
+        }
+        self.vorwaerts(x);
+        for wert in x.iter_mut() {
+            *wert = Komplex { re: wert.re / n, im: -wert.im / n };
+        }
+    }
+
+    fn spektrum(&self, x: &[f64]) -> Vec<Komplex> {
+        let mut z = vec![Komplex { re: 0.0, im: 0.0 }; self.laenge()];
+        for (wert, &re) in z.iter_mut().zip(x.iter()) {
+            wert.re = re;
+        }
+        self.vorwaerts(&mut z);
+        z
+    }
+}
+
+/// Weiches Bandfilter im Frequenzbereich.
+fn band(x: &[f64], tief: f64, hoch: f64) -> Vec<f64> {
+    let n = x.len().next_power_of_two();
+    let fourier = Fourier::neu(n);
+    let mut z = fourier.spektrum(x);
+    for (k, wert) in z.iter_mut().enumerate() {
+        let f = (k.min(n - k) as f64 * RATE / n as f64).max(1e-6);
+        let durchlass = 1.0 / (1.0 + (tief / f).powi(4)) / (1.0 + (f / hoch).powi(4));
+        wert.re *= durchlass;
+        wert.im *= durchlass;
+    }
+    fourier.rueckwaerts(&mut z);
+    z.iter().take(x.len()).map(|wert| wert.re).collect()
+}
+
+// ---- Spuren -------------------------------------------------------------------------------------
+
+struct Spur {
+    links: Vec<f64>,
+    rechts: Vec<f64>,
+}
+
+impl Spur {
+    fn neu(dauer: f64) -> Spur {
+        Spur { links: vec![0.0; proben(dauer)], rechts: vec![0.0; proben(dauer)] }
+    }
+
+    fn mische(&mut self, i: usize, wert: f64, seite: f64) {
+        let winkel = (seite + 1.0) * PI / 4.0;
+        self.links[i] += wert * winkel.cos();
+        self.rechts[i] += wert * winkel.sin();
+    }
+
+    /// `seite` von -1 links bis 1 rechts.
+    fn lege(&mut self, klang: &[f64], wann: f64, laut: f64, seite: f64) {
+        let beginn = proben(wann.max(0.0));
+        let winkel = (seite + 1.0) * PI / 4.0;
+        let (l, r) = (winkel.cos() * laut * 2f64.sqrt(), winkel.sin() * laut * 2f64.sqrt());
+        let ende = (beginn + klang.len()).min(self.links.len());
+        for i in beginn..ende {
+            self.links[i] += klang[i - beginn] * l;
+            self.rechts[i] += klang[i - beginn] * r;
+        }
+    }
+
+    fn skaliert(mut self, laut: impl Fn(f64) -> f64) -> Spur {
+        for i in 0..self.links.len() {
+            let faktor = laut(zeit(i));
+            self.links[i] *= faktor;
+            self.rechts[i] *= faktor;
+        }
+        self
+    }
+
+    /// Große Halle: Faltung mit abklingendem Rauschen, links und rechts verschieden.
+    fn hall(self, zufall: &mut Zufall, dauer: f64, anteil: f64, dumpf: f64) -> Spur {
+        Spur { links: verhallt(&self.links, zufall, dauer, anteil, dumpf), rechts: verhallt(&self.rechts, zufall, dauer, anteil, dumpf) }
+    }
+
+    /// Die lautesten 400 ms, grob nach Gehör gewichtet.
+    fn pegel(&self) -> f64 {
+        let mitte: Vec<f64> = self.links.iter().zip(self.rechts.iter()).map(|(l, r)| (l + r) / 2.0).collect();
+        let staerkstes = band(&mitte, 150.0, 9000.0)
+            .chunks(proben(0.4))
+            .map(|stueck| stueck.iter().map(|x| x * x).sum::<f64>() / (0.4 * RATE))
+            .fold(1e-12, |a: f64, b| a.max(b));
+        10.0 * staerkstes.log10()
+    }
+}
+
+fn verhallt(x: &[f64], zufall: &mut Zufall, dauer: f64, anteil: f64, dumpf: f64) -> Vec<f64> {
+    let mut antwort = band(&zufall.weiss(proben(dauer)), 180.0, dumpf);
+    for (i, wert) in antwort.iter_mut().enumerate() {
+        *wert *= auslauf(zeit(i), dauer / 7.0) * anlauf(zeit(i), 0.012);
+    }
+    let kraft = antwort.iter().map(|a| a * a).sum::<f64>().sqrt();
+    let nachhall = gefaltet(x, &antwort);
+    x.iter().zip(nachhall.iter()).map(|(x, h)| x * (1.0 - anteil * 0.4) + h / kraft * anteil).collect()
+}
+
+/// Faltung in Blöcken. Zwei Blöcke rechnen als Real- und Imaginärteil zugleich, denn die Antwort ist reell.
+fn gefaltet(x: &[f64], antwort: &[f64]) -> Vec<f64> {
+    let fourier = Fourier::neu((antwort.len() * 2).next_power_of_two());
+    let raum = fourier.spektrum(antwort);
+    let block = fourier.laenge() - antwort.len();
+    let mut ergebnis = vec![0.0; x.len()];
+    let mut beginn = 0;
+    while beginn < x.len() {
+        let mut z = vec![Komplex { re: 0.0, im: 0.0 }; fourier.laenge()];
+        for (i, wert) in z.iter_mut().take(block).enumerate() {
+            let probe = |stelle: usize| if stelle < x.len() { x[stelle] } else { 0.0 };
+            *wert = Komplex { re: probe(beginn + i), im: probe(beginn + block + i) };
+        }
+        fourier.vorwaerts(&mut z);
+        for (wert, faktor) in z.iter_mut().zip(raum.iter()) {
+            *wert = wert.mal(*faktor);
+        }
+        fourier.rueckwaerts(&mut z);
+        for (i, wert) in z.iter().enumerate() {
+            if beginn + i < x.len() {
+                ergebnis[beginn + i] += wert.re;
+            }
+            if beginn + block + i < x.len() {
+                ergebnis[beginn + block + i] += wert.im;
+            }
+        }
+        beginn += 2 * block;
+    }
+    ergebnis
+}
+
+// ---- Klänge -------------------------------------------------------------------------------------
+
+/// Ein Ton der Ansage, wie auf einem Vibrafon.
+fn gong(ton: f64) -> Vec<f64> {
+    let teile = [(1.0, 1.0, 0.55), (2.0, 0.22, 0.3), (3.99, 0.2, 0.12), (10.1, 0.04, 0.03)];
+    klang(2.6, |t| {
+        let mut summe = 0.0;
+        for (f, laut, halb) in teile {
+            summe += laut * sinus(ton * f, t) * auslauf(t, halb);
+        }
+        summe * anlauf(t, 0.004)
+    })
+}
+
+/// Kurzes Geräusch aus gefiltertem Rauschen und einem Ton darunter.
+fn schlag(rauschen: Vec<f64>, halbwert: f64, ton: impl Fn(f64) -> f64) -> Vec<f64> {
+    rauschen.iter().enumerate().map(|(i, r)| r * auslauf(zeit(i), halbwert) + ton(zeit(i))).collect()
+}
+
+fn klappe(zufall: &mut Zufall) -> Vec<f64> {
+    let tief = 900.0 + zufall.zwischen(-250.0, 250.0);
+    schlag(zufall.rauschen(0.05, tief, 6500.0), 0.0035, |t| 0.35 * sinus(tief * 0.55, t) * auslauf(t, 0.005))
+}
+
+fn klick(zufall: &mut Zufall) -> Vec<f64> {
+    schlag(zufall.rauschen(0.06, 1800.0, 9000.0), 0.002, |t| 0.5 * sinus(1300.0, t) * auslauf(t, 0.004))
+}
+
+fn stempel(zufall: &mut Zufall) -> Vec<f64> {
+    let ton = 150.0 * zufall.zwischen(0.92, 1.1);
+    let papier: Vec<f64> = zufall.rauschen(0.16, 300.0, 2400.0).iter().map(|x| x * 0.3).collect();
+    schlag(papier, 0.008, |t| sinus(ton, t * (1.0 + 0.5 * (-t * 60.0).exp())) * auslauf(t, 0.018))
+}
+
+/// Fauchen und Pfeifen, erst steigend, dann fällt beides im Vorbeiflug ab.
+fn triebwerk(zufall: &mut Zufall, dauer: f64, anlaufzeit: f64, hoechststand: f64, abklingen: f64) -> Vec<f64> {
+    let (dumpf, scharf) = (zufall.rauschen(dauer, 45.0, 420.0), zufall.rauschen(dauer, 400.0, 2600.0));
+    let kraft = [(0.0, 0.0), (anlaufzeit, 0.22), (hoechststand, 1.0), (hoechststand + abklingen, 0.12), (dauer, 0.0)];
+    let hoehe = [(0.0, 500.0), (anlaufzeit, 1050.0), (hoechststand, 1900.0), (hoechststand + 0.9, 1450.0), (dauer, 1150.0)];
+    let mut umlauf = 0.0;
+    dumpf
+        .iter()
+        .zip(scharf.iter())
+        .enumerate()
+        .map(|(i, (d, s))| {
+            umlauf += linie(zeit(i), &hoehe) / RATE;
+            let pfeifen = 0.06 * sinus(1.0, umlauf) + 0.03 * sinus(1.503, umlauf) + 0.015 * sinus(2.01, umlauf);
+            (d * 0.95 + s * 0.4 + pfeifen) * linie(zeit(i), &kraft).powf(1.4)
+        })
+        .collect()
+}
+
+// ---- Musik --------------------------------------------------------------------------------------
+
+fn frequenz(note: i32) -> f64 {
+    440.0 * 2f64.powf((note - 69) as f64 / 12.0)
+}
+
+fn epiano(note: i32, dauer: f64, anschlag: f64) -> Vec<f64> {
+    let f = frequenz(note);
+    klang(dauer + 0.5, |t| {
+        let schwung = (2.0 * PI * f * t + anschlag * 1.1 * auslauf(t, 0.28) * sinus(f, t)).sin();
+        let glocke = 0.1 * anschlag * sinus(f * 7.0, t) * auslauf(t, 0.05);
+        let huelle = anlauf(t, 0.006) * auslauf(t, 0.9) * anlauf(dauer + 0.5 - t, 0.4);
+        (schwung + glocke) * huelle * (1.0 + 0.12 * sinus(4.6, t))
+    })
+}
+
+fn bass(note: i32, dauer: f64) -> Vec<f64> {
+    let f = frequenz(note);
+    klang(dauer, |t| {
+        (sinus(f, t) + 0.3 * sinus(2.0 * f, t) * auslauf(t, 0.12)) * anlauf(t, 0.008) * auslauf(t, 0.5) * anlauf(dauer - t, 0.05)
+    })
+}
+
+fn vibrafon(note: i32) -> Vec<f64> {
+    let f = frequenz(note);
+    klang(1.2, |t| {
+        (sinus(f, t) + 0.18 * sinus(4.0 * f, t) * auslauf(t, 0.08)) * anlauf(t, 0.003) * auslauf(t, 0.28) * (1.0 + 0.2 * sinus(5.4, t))
+    })
+}
+
+/// Dm9, G13, Cmaj9, A7 mit kleiner None.
+const AKKORDE: [(i32, [i32; 4]); 4] = [(38, [53, 57, 60, 64]), (43, [53, 57, 59, 64]), (36, [52, 55, 59, 62]), (45, [55, 58, 61, 64])];
+/// Takt, Achtel im Takt und Note, je vier Takte.
+const MELODIE: [(usize, i32, i32); 12] =
+    [(0, 0, 76), (0, 3, 74), (0, 5, 72), (0, 6, 69), (1, 2, 71), (1, 5, 74), (2, 0, 72), (2, 3, 71), (2, 4, 67), (3, 2, 69), (3, 4, 73), (3, 6, 76)];
+const ANTWORT: [(usize, i32, i32); 10] =
+    [(0, 2, 81), (0, 4, 79), (0, 5, 77), (1, 1, 76), (1, 4, 74), (1, 6, 71), (2, 1, 74), (2, 4, 76), (3, 3, 70), (3, 5, 69)];
+
+/// Bossa im Fahrstuhl: E-Piano, Bass, Besen und ein Vibrafon, das ab und zu etwas dazu sagt.
+fn wartehallenmusik(zufall: &mut Zufall, dauer: f64) -> Spur {
+    let schlaglaenge = 60.0 / 116.0;
+    let achtellaenge = schlaglaenge / 2.0;
+    let mut s = Spur::neu(dauer);
+    let besen = schlag(zufall.rauschen(0.12, 2500.0, 9000.0), 0.02, |_| 0.0);
+    let tick = schlag(zufall.rauschen(0.03, 1500.0, 5000.0), 0.004, |_| 0.0);
+    let mut takt = 0;
+    while (takt * 4) as f64 * schlaglaenge < dauer {
+        let beginn = (takt * 4) as f64 * schlaglaenge;
+        let wann = |achtel: i32| beginn + achtel as f64 * achtellaenge;
+        let (grundton, lage) = AKKORDE[takt % 4];
+        for (achtel, laenge, laut) in [(0, 1.3, 1.0), (3, 0.9, 0.7), (6, 0.8, 0.8)] {
+            for (k, &note) in lage.iter().enumerate() {
+                let versatz = k as f64;
+                s.lege(&epiano(note, laenge * schlaglaenge, laut), wann(achtel) + versatz * 0.006, 0.055 * laut, -0.35 + versatz * 0.12);
+            }
+        }
+        for (achtel, note, laenge) in [(0, grundton, 1.4), (3, grundton + 7, 0.5), (4, grundton + 7, 1.4), (7, grundton, 0.5)] {
+            s.lege(&bass(note, laenge * schlaglaenge), wann(achtel), 0.2, 0.0);
+        }
+        for achtel in 0..8 {
+            s.lege(&besen, wann(achtel), if achtel % 2 == 1 { 0.028 } else { 0.016 }, 0.3);
+        }
+        let ticks: &[i32] = if takt % 2 == 0 { &[0, 3, 6] } else { &[2, 5] };
+        for &achtel in ticks {
+            s.lege(&tick, wann(achtel), 0.07, 0.25);
+        }
+        let stimme: &[(usize, i32, i32)] = if takt % 8 < 4 { &MELODIE } else { &ANTWORT };
+        for &(wo, achtel, note) in stimme {
+            if wo == takt % 4 {
+                s.lege(&vibrafon(note), wann(achtel) + 0.008, 0.062, 0.15);
+            }
+        }
+        takt += 1;
+    }
+    s
+}
+
+// ---- Mischung -----------------------------------------------------------------------------------
+
+struct Ereignisse {
+    dauer: f64,
+    abflug: f64,
+    abflugtafel: f64,
+    ansagen: Vec<f64>,
+    stempel: Vec<f64>,
+    klappen: Vec<f64>,
+    klicks: Vec<f64>,
+}
+
+impl Ereignisse {
+    fn lies(text: &str) -> Ereignisse {
+        let eine = |name: &str| zahlen(text, name)[0];
+        Ereignisse {
+            dauer: eine("dauer"),
+            abflug: eine("abflug"),
+            abflugtafel: eine("abflugtafel"),
+            ansagen: zahlen(text, "ansagen"),
+            stempel: zahlen(text, "stempel"),
+            klappen: zahlen(text, "klappen"),
+            klicks: zahlen(text, "klicks"),
+        }
+    }
+}
+
+/// Die Zahl oder die Liste von Zahlen hinter einem Schlüssel. Mehr kommt in den Ereignissen nicht vor.
+fn zahlen(text: &str, name: &str) -> Vec<f64> {
+    let schluessel = format!("\"{name}\"");
+    let Some(stelle) = text.find(schluessel.as_str()) else { panic!("{name} fehlt in den Ereignissen") };
+    let wert = text[stelle + schluessel.len()..].trim_start_matches(|c: char| c == ':' || c.is_whitespace());
+    let (inhalt, ende) = match wert.strip_prefix('[') {
+        Some(liste) => (liste, liste.find(']')),
+        None => (wert, wert.find(|c: char| c == ',' || c == '}')),
+    };
+    let Some(ende) = ende else { panic!("{name} hört nicht auf") };
+    inhalt[..ende]
+        .split(',')
+        .map(|zahl| zahl.trim())
+        .filter(|zahl| !zahl.is_empty())
+        .map(|zahl| zahl.parse::<f64>().expect("keine Zahl"))
+        .collect()
+}
+
+fn misch(e: &Ereignisse) -> Spur {
+    let mut zufall = Zufall(4);
+    let (dauer, abflug, tafel) = (e.dauer, e.abflug, e.abflugtafel);
+
+    let mut halle = Spur::neu(dauer);
+    // Zwei Töne zu jeder neuen Zeile, vor dem Abflug das volle Signal.
+    let letzte = e.ansagen.iter().fold(-1.0, |a: f64, &wann| if wann < abflug { a.max(wann) } else { a });
+    for &wann in &e.ansagen {
+        let gross = wann == letzte && abflug - wann > 0.1;
+        let (toene, abstand, laut): (&[f64], f64, f64) =
+            if gross { (&[659.3, 523.3, 587.3, 392.0], 0.34, 0.105) } else { (&[587.3, 440.0], 0.26, 0.055) };
+        for (k, &ton) in toene.iter().enumerate() {
+            halle.lege(&gong(ton), wann + k as f64 * abstand, laut, -0.1);
+        }
+    }
+    for &wann in &e.stempel {
+        let (laut, seite) = (0.085 * zufall.zwischen(0.6, 1.0), zufall.zwischen(-0.7, 0.7));
+        halle.lege(&stempel(&mut zufall), wann, laut, seite);
+    }
+    let ferne = zufall.rauschen(dauer, 120.0, 900.0);
+    let gemurmel: Vec<(f64, f64)> = (0..dauer as usize + 2).map(|sekunde| (sekunde as f64, zufall.zwischen(-1.0, 1.0))).collect();
+    for i in 0..ferne.len() {
+        let laut = 0.02 * (1.0 + 0.5 * linie(zeit(i), &gemurmel));
+        halle.links[i] += ferne[i] * laut;
+        halle.rechts[i] += ferne[(i + ferne.len() - 900) % ferne.len()] * laut;
+    }
+
+    let mut nah = Spur::neu(dauer);
+    let mut vorige = -1.0;
+    for &wann in &e.klappen {
+        // Fallen viele zugleich, hört man trotzdem einzelne.
+        if wann - vorige >= 0.003 {
+            let (versatz, laut, seite) = (zufall.zwischen(0.0, 0.004), 0.26 * zufall.zwischen(0.5, 1.0), zufall.zwischen(-0.6, 0.6));
+            nah.lege(&klappe(&mut zufall), wann + versatz, laut, seite);
+            vorige = wann;
+        }
+    }
+    for &wann in &e.klicks {
+        nah.lege(&klick(&mut zufall), wann, 0.28, 0.0);
+    }
+
+    // Das Flugzeug rollt 3,6 s nach dem Zurückschieben los und zieht dann nach rechts weg.
+    let mut flug = Spur::neu(dauer);
+    let beginn = proben(abflug);
+    for (i, wert) in triebwerk(&mut zufall, 9.5, 3.4, 5.6, 2.2).iter().enumerate() {
+        if beginn + i < flug.links.len() {
+            flug.mische(beginn + i, wert * 0.62, linie(zeit(i), &[(0.0, -0.25), (3.6, -0.1), (6.2, 0.85)]));
+        }
+    }
+
+    // Unter dem Start tritt die Musik zurück, zur Abflugtafel kommt sie voll wieder.
+    let laut = [
+        (0.0, 0.4), (0.4, 1.0), (abflug + 1.8, 1.0), (abflug + 3.6, 0.3), (abflug + 6.4, 0.3), (abflug + 7.8, 0.95), (tafel, 0.95), (tafel + 0.5, 1.1),
+    ];
+    let musik = wartehallenmusik(&mut zufall, dauer);
+    let spuren = [
+        ("Halle", halle.hall(&mut zufall, 2.4, 0.5, 5200.0)),
+        ("Tafel", nah.hall(&mut zufall, 0.7, 0.16, 5200.0)),
+        ("Start", flug.hall(&mut zufall, 1.8, 0.25, 2500.0)),
+        ("Musik", musik.hall(&mut zufall, 1.1, 0.22, 5200.0).skaliert(|t| linie(t, &laut) * 0.85)),
+    ];
+    let mut summe = Spur::neu(dauer);
+    for (name, spur) in spuren.iter() {
+        println!("{name}: {:.1} dB", spur.pegel());
+        for i in 0..summe.links.len() {
+            summe.links[i] += spur.links[i];
+            summe.rechts[i] += spur.rechts[i];
+        }
+    }
+    let mut summe = summe.skaliert(|t| linie(t, &[(0.0, 0.0), (0.05, 1.0), (dauer - 1.6, 1.0), (dauer, 0.0)]));
+    // Laute Stellen weich begrenzen.
+    let mut betraege: Vec<f64> = summe.links.iter().chain(summe.rechts.iter()).map(|x| x.abs()).collect();
+    betraege.sort_unstable_by(|a, b| a.total_cmp(b));
+    let laut = betraege[(betraege.len() - 1) * 9995 / 10000];
+    for wert in summe.links.iter_mut().chain(summe.rechts.iter_mut()) {
+        *wert = (*wert / laut * 1.15).tanh() * 0.8;
+    }
+    summe
+}
+
+/// Zwei Kanäle zu 16 Bit.
+fn als_wav(spur: &Spur) -> Vec<u8> {
+    let laenge = spur.links.len() as u32 * 4;
+    let mut wav = Vec::with_capacity(laenge as usize + 44);
+    wav.extend_from_slice(b"RIFF");
+    wav.extend_from_slice(&(laenge + 36).to_le_bytes());
+    wav.extend_from_slice(b"WAVEfmt ");
+    for wert in [16u32, 1 | 2 << 16, RATE as u32, RATE as u32 * 4, 4 | 16 << 16] {
+        wav.extend_from_slice(&wert.to_le_bytes());
+    }
+    wav.extend_from_slice(b"data");
+    wav.extend_from_slice(&laenge.to_le_bytes());
+    for (l, r) in spur.links.iter().zip(spur.rechts.iter()) {
+        wav.extend_from_slice(&((l * 32767.0) as i16).to_le_bytes());
+        wav.extend_from_slice(&((r * 32767.0) as i16).to_le_bytes());
+    }
+    wav
+}
+
+fn main() {
+    let angaben: Vec<String> = env::args().collect();
+    let [_, ereignisse, ziel] = angaben.as_slice() else { panic!("Aufruf: ton <ereignisse.json> <ziel.wav>") };
+    let spur = misch(&Ereignisse::lies(&fs::read_to_string(ereignisse).expect("Ereignisse sind nicht lesbar")));
+    fs::write(ziel, als_wav(&spur)).expect("Tonspur ist nicht schreibbar");
+    let quadrate: f64 = spur.links.iter().chain(spur.rechts.iter()).map(|x| x * x).sum();
+    let mittel = 10.0 * (quadrate / (2 * spur.links.len()) as f64).log10();
+    let spitze = spitze(&spur.links).max(spitze(&spur.rechts));
+    println!("{ziel}: {:.1} s, Spitze {spitze:.2}, mittlere Lautstärke {mittel:.1} dB", spur.links.len() as f64 / RATE);
+}
