@@ -45,13 +45,29 @@ private struct Tafel: View {
     let aktualisierung: Aktualisierung
     private var anzeige: Leitstand.Anzeige { leitstand.anzeige }
     private var stand: Stand? { leitstand.stand }
+    private static let platzhilfe = wort(de: "Testbrowser, Skripte und Werkzeuge rechnen dann nur auf den langsamen Kernen. Deine Apps haben die schnellen für sich.",
+                                         en: "Test browsers, scripts and tools move to the slow cores. Your apps get the fast ones.")
 
     var body: some View {
-        HStack(spacing: 32) {
-            lage.font(.system(size: 18, weight: .semibold)).lineLimit(1).foregroundStyle(.white)
-            Spacer()
+        HStack(spacing: 24) {
+            HStack(spacing: 14) {
+                lage.font(.system(size: 18, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.8).foregroundStyle(.white)
+                if leitstand.hatPlatzGemacht {
+                    Button(wort(de: "Wieder vorlassen", en: "Undo")) { leitstand.beendePlatz() }
+                } else if anzeige.istStau, leitstand.istLive {
+                    Button(wort(de: "Platz machen", en: "Make Room")) { leitstand.machePlatz() }.help(Self.platzhilfe)
+                }
+            }
+            .font(.system(size: 13)).environment(\.colorScheme, .dark)
+            .layoutPriority(2)
+            Spacer(minLength: 0)
             if let stand {
-                Verlaufsbild(leitstand: leitstand).frame(width: 250)
+                ViewThatFits(in: .horizontal) {
+                    Verlaufsbild(leitstand: leitstand).frame(width: 250)
+                    Verlaufsbild(leitstand: leitstand).frame(width: 120)
+                    Color.clear.frame(width: 0, height: 0)
+                }
+                .layoutPriority(1)
                 wert(wort(de: "wollen rechnen", en: "want a core"), "\(anzeige.wollenRechnen)")
                     .help(wort(de: "Gemessen. Wer wann an welchem Schalter steht, ist nachgestellt.", en: "Measured. Who stands at which desk when is re-enacted."))
                 wert(wort(de: "Kerne beschäftigt", en: "cores busy"), "\(stand.auslastung.reduce(0, +).alsZahl)" + wort(de: " von ", en: " of ") + "\(stand.auslastung.count)")
@@ -80,6 +96,8 @@ private struct Tafel: View {
         } else if anzeige.alter != nil {
             let uhrzeit = leitstand.gemessenUm.formatted(.dateTime.hour().minute())
             Text(wort(de: "Stand von \(uhrzeit)", en: "As of \(uhrzeit)"))
+        } else if let frei = anzeige.frei {
+            Text(wort(de: "Schnelle Kerne zu \(frei) % frei", en: "Fast cores \(frei)% free"))
         } else if !geister.isEmpty {
             HStack(spacing: 14) {
                 let anzahl = geister.reduce(0) { $0 + $1.exemplare }, speicher = geister.reduce(0) { $0 + $1.speicherGB }.alsGB
@@ -110,6 +128,7 @@ private struct Tafel: View {
             Text(name).font(.system(size: 12)).foregroundStyle(Color.nebensache)
             Text(wert).font(.system(size: 22, weight: .semibold, design: .rounded)).monospacedDigit().foregroundStyle(.white)
         }
+        .fixedSize()
         .accessibilityElement(children: .combine)
     }
 }

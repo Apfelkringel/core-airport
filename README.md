@@ -17,6 +17,7 @@ The numbers are measured. Which traveller stands at which desk is staged, becaus
 ![The list on the right shows how much CPU time each program used today](Film/bilder/heute.jpg)
 
 - "Send to back" moves a program or a whole project to the efficiency cores, and "Bring forward" undoes it. A single program can stay there after a restart.
+- "Make Room" appears in the top bar during a jam. Test browsers, scripts and tools move to the efficiency cores, and so does anything that starts later. Your apps keep the performance cores until you click "Undo". It is always available in the menu bar.
 - "Today" counts CPU time per program since midnight, as long as the app is running.
 - Browsers that automated tests left behind can be quit with one button. It asks first.
 - "Notify Me About Jams" in the View menu notifies you when more than twice as many processes as cores have wanted to run for a minute.

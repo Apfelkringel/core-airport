@@ -55,8 +55,10 @@ public struct Programm: Hashable, Codable, Sendable {
     /// Bei Browsern: derselbe Browser, aber ein Programm bedient ihn, meist unsichtbar für einen Test.
     public var ferngesteuert: Programm? {
         ["Google Chrome", "Google Chrome for Testing", "Chromium", "Microsoft Edge", "Brave Browser", "Firefox"].contains(name)
-            ? Programm(name: wort(de: "Testbrowser", en: "Test browser"), logos: logos) : nil
+            ? Programm(name: Self.testbrowser, logos: logos) : nil
     }
+    var istFerngesteuert: Bool { name == Self.testbrowser }
+    private static let testbrowser = wort(de: "Testbrowser", en: "Test browser")
 
     public init(pfad: String, befehl: String) {
         let programm = Programm(pfad: pfad)

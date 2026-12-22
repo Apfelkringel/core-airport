@@ -6,15 +6,16 @@ import UserNotifications
 @MainActor @Observable
 final class Meldungen: NSObject, UNUserNotificationCenterDelegate {
     private(set) var meldetStau = UserDefaults.standard.bool(forKey: "meldetStau")
-    @ObservationIgnored var beiAntwort: @MainActor (_ gruppe: Gruppe, _ hinten: Bool) -> Void = { _, _ in }
+    @ObservationIgnored var beiAntwort: @MainActor (Gruppe) -> Void = { _ in }
+    @ObservationIgnored var beiPlatzwunsch: @MainActor () -> Void = {}
     @ObservationIgnored var beiUpdate: @MainActor () -> Void = {}
 
-    nonisolated private static let nachHinten = "nachHinten", mitKnopf = "mitKnopf", gruppe = "gruppe", stau = "stau", update = "update"
+    nonisolated private static let platzMachen = "platzMachen", mitKnopf = "mitKnopf", gruppe = "gruppe", stau = "stau", update = "update"
 
     func richteEin() {
         let zentrale = UNUserNotificationCenter.current()
         zentrale.delegate = self
-        let knopf = UNNotificationAction(identifier: Self.nachHinten, title: wort(de: "Nach hinten", en: "Send to Back"))
+        let knopf = UNNotificationAction(identifier: Self.platzMachen, title: wort(de: "Platz machen", en: "Make Room"))
         zentrale.setNotificationCategories([UNNotificationCategory(identifier: Self.mitKnopf, actions: [knopf], intentIdentifiers: [])])
     }
 
@@ -37,14 +38,14 @@ final class Meldungen: NSObject, UNUserNotificationCenterDelegate {
         UserDefaults.standard.set(an, forKey: "meldetStau")
     }
 
-    func meldeStau(_ wartende: Int, auf kerne: Int, vorn bahn: Simulation.Bahn?, istAngreifbar: Bool) {
+    func meldeStau(_ wartende: Int, auf kerne: Int, vorn bahn: Simulation.Bahn?) {
         guard meldetStau else { return }
         let inhalt = UNMutableNotificationContent()
         inhalt.title = wort(de: "\(wartende) wollen auf \(kerne) Kerne", en: "\(wartende) want one of \(kerne) cores")
+        inhalt.categoryIdentifier = Self.mitKnopf
         if let bahn, let gruppe = bahn.gruppe, let daten = try? JSONEncoder().encode(gruppe) {
             inhalt.body = wort(de: "Am meisten rechnet: \(gruppe.titel) (\(bahn.verbrauch.alsKerne))", en: "Busiest: \(gruppe.titel) (\(bahn.verbrauch.alsKerne))")
             inhalt.userInfo = [Self.gruppe: daten]
-            if istAngreifbar { inhalt.categoryIdentifier = Self.mitKnopf }
         }
         UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: Self.stau, content: inhalt, trigger: nil))
     }
@@ -73,8 +74,8 @@ final class Meldungen: NSObject, UNUserNotificationCenterDelegate {
 
     nonisolated func userNotificationCenter(_: UNUserNotificationCenter, didReceive antwort: UNNotificationResponse) async {
         if antwort.notification.request.identifier == Self.update { return await beiUpdate() }
+        if antwort.actionIdentifier == Self.platzMachen { return await beiPlatzwunsch() }
         guard let daten = antwort.notification.request.content.userInfo[Self.gruppe] as? Data, let gruppe = try? JSONDecoder().decode(Gruppe.self, from: daten) else { return }
-        let hinten = antwort.actionIdentifier == Self.nachHinten
-        await MainActor.run { beiAntwort(gruppe, hinten) }
+        await beiAntwort(gruppe)
     }
 }

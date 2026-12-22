@@ -3,10 +3,15 @@ import Foundation
 /// Misst die App seltener, zählt jede Messung entsprechend mehr. `jeMessung` gilt für den üblichen Abstand von zwei Sekunden.
 func gewicht(_ jeMessung: Double, nach sekunden: Double) -> Double { 1 - pow(1 - jeMessung, sekunden / 2) }
 
-public struct Verlauf: Sendable {
-    public struct Punkt: Sendable {
+public struct Verlauf: Codable, Sendable {
+    public struct Bahn: Codable, Sendable {
+        public let gruppe: Gruppe?
+        public let wartende: Int
+    }
+
+    public struct Punkt: Codable, Sendable {
         public let zeit: Date
-        public let bahnen: [(gruppe: Gruppe?, wartende: Int)]
+        public let bahnen: [Bahn]
 
         public var summe: Int { bahnen.reduce(0) { $0 + $1.wartende } }
     }
@@ -19,9 +24,14 @@ public struct Verlauf: Sendable {
 
     public init() {}
 
+    public init(from quelle: Decoder) throws {
+        // Eine Fassung mit anderer Bahnenzahl könnte ihn geschrieben haben.
+        punkte = try quelle.container(keyedBy: CodingKeys.self).decode([Punkt].self, forKey: .punkte).filter { $0.bahnen.count == Hallenplan.bahnen }
+    }
+
     public mutating func merke(_ bahnen: [(gruppe: Gruppe?, wartende: Int)], um zeit: Date) {
         punkte.removeAll { zeit.timeIntervalSince($0.zeit) > Self.dauer || $0.zeit > zeit }
-        punkte.append(Punkt(zeit: zeit, bahnen: bahnen))
+        punkte.append(Punkt(zeit: zeit, bahnen: bahnen.map(Bahn.init)))
     }
 
     public var abschnitte: [ArraySlice<Punkt>] {

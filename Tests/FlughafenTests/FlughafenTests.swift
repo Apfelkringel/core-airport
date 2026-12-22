@@ -549,3 +549,48 @@ private func antwort(_ marke: String, pruefsumme: String?, text: String = "", pa
     #expect(version() == "3.1")
     #expect(try FileManager.default.contentsOfDirectory(atPath: alte.deletingLastPathComponent().path) == ["Probe.app"], "Es bleibt nichts liegen")
 }
+
+@Test func platzMachenLaesstAppsVorn() throws {
+    func laufend(_ pfad: String, kerne: Double = 1, hinten: Bool = false, _ programm: Programm? = nil) -> Posten {
+        var eintrag = Posten(Posten.ID(gruppe: pfad.hasPrefix("/usr") ? .macos : laden, programm: programm ?? Programm(pfad: pfad)))
+        eintrag.exemplare = 1
+        eintrag.kerne = kerne
+        eintrag.eigene = [Ausweis(pid: 1, start: 1)]
+        if hinten { eintrag.anordnungen = [eintrag.id] }
+        return eintrag
+    }
+    let chrome = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
+    let app = laufend(chrome), testbrowser = laufend(chrome, try #require(Programm(pfad: chrome).ferngesteuert))
+    let skript = laufend("/opt/homebrew/bin/python3"), system = laufend("/usr/libexec/dienst"), ruhend = laufend("/opt/a/rustc", kerne: 0), eigenes = laufend("/opt/a/ffmpeg", hinten: true)
+    let messung = Stand(auslastung: [1, 1, 0.5, 0.5], sparkerne: 2, posten: [app, testbrowser, skript, system, ruhend, eigenes], ausgelagertGB: 0)
+
+    var platz = Platzmacher()
+    #expect(platz.merke(messung, nach: 2).isEmpty, "Von selbst schiebt er niemanden")
+    platz.beginne()
+    #expect(Set(platz.merke(messung, nach: 2).map(\.id)) == [testbrowser.id, skript.id])
+    platz.nimmAus([skript.id])
+    #expect(platz.merke(messung, nach: 60).map(\.id) == [testbrowser.id], "Wen man selbst vorlässt, der bleibt vorn")
+    #expect(abs(platz.frei - 0.5) < 0.01, "Es zählen nur die schnellen Kerne")
+    platz.beginne()
+    #expect(platz.beende() == [testbrowser.id], "Was vorher schon hinten stand, bleibt dort")
+    #expect(!platz.istAn)
+}
+
+@Test func verlaufUeberstehtNeustart() throws {
+    func gruppen(_ simulation: Simulation) -> [Gruppe?] { simulation.bahnen.map(\.gruppe) }
+    let zuerst = stand([laden: 3, .macos: 2], verbrauch: [laden: 2, .macos: 1])
+    let danach = stand([laden: 3, agenten: 9, .macos: 2], verbrauch: [laden: 2, agenten: 6, .macos: 1])
+    let beginn = Date(timeIntervalSince1970: 0)
+    var vorher = Simulation(), verlauf = Verlauf()
+    vorher.uebernimm(zuerst, neuBeginnen: true)
+    verlauf.merke(vorher.bahnen.map { ($0.gruppe, $0.wollenRechnen) }, um: beginn)
+
+    var geladen = try JSONDecoder().decode(Verlauf.self, from: JSONEncoder().encode(verlauf))
+    var nachher = Simulation(wie: try #require(geladen.punkte.last).bahnen.map(\.gruppe))
+    nachher.uebernimm(danach, neuBeginnen: true)
+    geladen.merke(nachher.bahnen.map { ($0.gruppe, $0.wollenRechnen) }, um: beginn.addingTimeInterval(8))
+
+    #expect(geladen.abschnitte.map(\.count) == [2], "Die Kurve läuft ohne Lücke weiter")
+    #expect(gruppen(nachher).firstIndex(of: laden) == gruppen(vorher).firstIndex(of: laden), "Gleiche Bahn, gleiche Farbe, auch wenn jetzt jemand mehr rechnet")
+    #expect(gruppen(nachher).contains(agenten))
+}

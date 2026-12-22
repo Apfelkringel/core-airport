@@ -66,6 +66,9 @@ public struct Simulation {
 
     public init() {}
 
+    /// - Parameter bahnen: Wer vor dem Neustart welche Bahn hatte.
+    public init(wie bahnen: [Gruppe?]) { belegung = Belegung(wie: bahnen) }
+
     public var personen: [Person] {
         bahnen.flatMap { $0.schlange + $0.rueckkehrer } + schalter.flatMap(\.figuren) + abgaenge
     }

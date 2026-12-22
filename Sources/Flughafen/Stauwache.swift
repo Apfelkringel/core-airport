@@ -2,7 +2,7 @@ import Foundation
 
 /// Meldet einen Stau erst, wenn er eine Minute anhält, und den nächsten erst, wenn dieser ebenso lange vorbei war.
 public struct Stauwache: Sendable {
-    private var istStau = false
+    public private(set) var istStau = false
     private var andersSeit: Date?
     private static let geduld = 60.0
 

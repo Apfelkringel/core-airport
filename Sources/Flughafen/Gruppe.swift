@@ -24,8 +24,15 @@ struct Belegung {
     private(set) var plaetze: [Gruppe?] = Array(repeating: nil, count: macos) + [.macos, .rest]
     private var bedarf: [Gruppe: Double] = [:]
 
+    init() {}
+
+    init(wie bahnen: [Gruppe?]) {
+        for platz in Self.vergabe where platz < bahnen.count { plaetze[platz] = bahnen[platz] }
+    }
+
+    /// Wer noch rechnet, behält auch bei einem Neubeginn seine Bahn und damit seine Farbe.
     mutating func uebernimm(_ stand: Stand, neuBeginnen: Bool, nach sekunden: Double) {
-        if neuBeginnen { self = Belegung() }
+        if neuBeginnen { bedarf = [:] }
         let verbrauch = stand.posten.reduce(into: [Gruppe: Double]()) { $0[$1.id.gruppe, default: 0] += $1.kerne }
         for gruppe in Set(bedarf.keys).union(verbrauch.keys) where gruppe != .macos && gruppe != .rest && gruppe != .geister {
             let alt = bedarf[gruppe, default: 0], neu = verbrauch[gruppe, default: 0]

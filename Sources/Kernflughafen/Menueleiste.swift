@@ -38,7 +38,12 @@ struct Menueleiste: View {
                 }
             }
             let hintere = leitstand.hintere
-            if !hintere.isEmpty { Button(wort(de: "Alle vorlassen", en: "Bring All Forward")) { leitstand.stelle(hintere, hinten: false) } }
+            if leitstand.hatPlatzGemacht {
+                Button(wort(de: "Wieder vorlassen", en: "Undo Make Room")) { leitstand.beendePlatz() }
+            } else {
+                Button(wort(de: "Platz machen", en: "Make Room")) { leitstand.machePlatz() }
+            }
+            if !leitstand.hatPlatzGemacht, !hintere.isEmpty { Button(wort(de: "Alle vorlassen", en: "Bring All Forward")) { leitstand.stelle(hintere, hinten: false) } }
             Divider()
         }
         Staumelder(meldungen: meldungen)

@@ -13,6 +13,9 @@ final class Leitstand {
         var speicher = ""
         var alter: Int?
         var haengt = false
+        var istStau = false
+        /// Freie schnelle Kerne in Prozent, solange der Platzmacher an ist.
+        var frei: Int?
     }
 
     private(set) var anzeige = Anzeige()
@@ -49,9 +52,11 @@ final class Leitstand {
     @ObservationIgnored private(set) var gemessenUm = Date.now
     @ObservationIgnored private var zuSehenSeit = Date.now
     @ObservationIgnored private var brauchtVorlauf = false
+    @ObservationIgnored private var verlaufGesichert = Date.now
     @ObservationIgnored private var stauwache = Stauwache()
     @ObservationIgnored private var speicherwache = Speicherwache()
     private var fertigwache = Fertigwache()
+    private var platzmacher = Platzmacher()
     @ObservationIgnored var beiStau: (_ wartende: Int, _ kerne: Int) -> Void = { _, _ in }
     @ObservationIgnored var beiFertig: (Fertigwache.Fertig) -> Void = { _ in }
     @ObservationIgnored var holeErlaubnis: () async -> Bool = { false }
@@ -116,8 +121,26 @@ final class Leitstand {
         } else {
             let aufgehoben = posten.reduce(into: Set()) { $0.formUnion($1.anordnungen) }
             dauerhafte.subtract(aufgehoben)
+            platzmacher.nimmAus(aufgehoben.union(posten.map(\.id)))
             Task { await messung.lassVor(aufgehoben) }
         }
+    }
+
+    var hatPlatzGemacht: Bool { platzmacher.istAn }
+
+    func machePlatz() {
+        platzmacher.beginne()
+        if let stand { schickeNaechste(stand, nach: 0) }
+    }
+
+    func beendePlatz() {
+        let aufgehoben = platzmacher.beende().subtracting(dauerhafte)
+        Task { await messung.lassVor(aufgehoben) }
+    }
+
+    private func schickeNaechste(_ stand: Stand, nach sekunden: Double) {
+        let naechste = platzmacher.merke(stand, nach: sekunden)
+        if !naechste.isEmpty { Task { await messung.schickeNachHinten(naechste) } }
     }
 
     func bleibtHinten(_ posten: Posten) -> Bool { !dauerhafte.isDisjoint(with: posten.anordnungen) }
@@ -154,12 +177,27 @@ final class Leitstand {
         beendete[posten.id] = (.now, klemmende ?? posten.eigene)
     }
 
-    func verabschiede() async { await messung.beende() }
+    func verabschiede() async {
+        sichereVerlauf()
+        await messung.beende()
+    }
+
+    private func ladeVerlauf() {
+        guard let alter: Verlauf = UserDefaults.standard.lies("verlauf"), let letzter = alter.punkte.last else { return }
+        verlauf = alter
+        simulation = Simulation(wie: letzter.bahnen.map(\.gruppe))
+    }
+
+    private func sichereVerlauf() {
+        UserDefaults.standard.schreibe(verlauf, "verlauf")
+        verlaufGesichert = .now
+    }
 
     func betreibe() async {
         // Sonst legt macOS die App bei verdecktem Fenster schlafen, und der Verlauf bekäme Lücken.
         let betrieb = ProcessInfo.processInfo.beginActivity(options: .userInitiatedAllowingIdleSystemSleep, reason: "Messen")
         defer { ProcessInfo.processInfo.endActivity(betrieb) }
+        ladeVerlauf()
         await messung.beginne(mit: dauerhafte)
         async let messen: Void = miss()
         async let beschriften: Void = beschrifte()
@@ -170,6 +208,7 @@ final class Leitstand {
         while !Task.isCancelled {
             if let neu = await messung.messen() {
                 uebernimm(neu)
+                if verlaufGesichert.timeIntervalSinceNow < -60 { sichereVerlauf() }
                 try? await Task.sleep(for: .seconds(2))
                 for _ in 0..<8 where !halle.istZuSehen { try? await Task.sleep(for: .seconds(1), tolerance: .milliseconds(200)) }
             } else {
@@ -188,6 +227,7 @@ final class Leitstand {
         gemessenUm = zeit
         if neuBeginnen { stauwache = Stauwache() }
         speicherwache.merke(neu, um: zeit)
+        schickeNaechste(neu, nach: sekunden)
         if !fertigwache.istLeer { fertigwache.merke(Set(neu.posten.map(\.id)), um: zeit).forEach(beiFertig) }
         let wartende = simulation.bahnen.reduce(0) { $0 + $1.wollenRechnen }
         if stauwache.merke(wartende, kerne: neu.auslastung.count, um: zeit) { beiStau(wartende, neu.auslastung.count) }
@@ -230,6 +270,8 @@ final class Leitstand {
                 neu.speicherfresser = fresser.gruppe
                 neu.speicher = fresser.speicherGB.alsGB
             }
+            neu.istStau = stauwache.istStau && !spieltFilm
+            neu.frei = platzmacher.istAn ? Int((platzmacher.frei * 10).rounded()) * 10 : nil
             neu.kerne = simulation.amMeisten.map { simulation.bahnen[$0].verbrauch.alsKerne } ?? ""
         }
         if neu != anzeige { anzeige = neu }
