@@ -634,6 +634,22 @@ private func antwort(_ marke: String, pruefsumme: String?, text: String = "", pa
     #expect(tag.abschnitte.map(\.wartende) == [12, 4], "Seltenere Messungen zählen länger")
     #expect(tag.abschnitte[0].spitze?.gruppe == laden)
 
+    tag.merke([posten(laden, "/a", wollenRechnen: 3), posten(agenten, "/b", wollenRechnen: 9)] + (0..<30).map { posten(.macos, "/klein\($0)", wollenRechnen: 1) }, um: beginn.addingTimeInterval(9000), nach: 2)
+    tag.merke([], um: beginn.addingTimeInterval(9600), nach: 2)
+    let voll = tag.abschnitte[2]
+    #expect(voll.anstehende.prefix(2).map(\.wartende) == [9, 3], "Die Größten zuerst")
+    #expect(voll.anstehende.count == Tagesverlauf.behalten && voll.wartende == 42, "Kleine fallen aus der Liste, nicht aus der Summe")
+    #expect(!tag.abschnitte[3].kenntProgramme)
+
     tag.merke([], um: beginn.addingTimeInterval(87_100), nach: 2)
-    #expect(tag.abschnitte.count == 2, "Älter als ein Tag fällt weg")
+    #expect(tag.abschnitte.count == 4, "Älter als ein Tag fällt weg")
+}
+
+@Test func tagesverlaufLiestDieVorigeFassung() throws {
+    var tag = Tagesverlauf()
+    tag.merke(stand([laden: 5], verbrauch: [:]).posten, um: Date(timeIntervalSinceReferenceDate: 600_000), nach: 2)
+    var alt = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(tag)) as? [String: [[String: Any]]])
+    alt["abschnitte"]?[0]["programme"] = nil
+    tag = try JSONDecoder().decode(Tagesverlauf.self, from: JSONSerialization.data(withJSONObject: alt))
+    #expect(tag.abschnitte[0].wartende == 5 && !tag.abschnitte[0].kenntProgramme)
 }

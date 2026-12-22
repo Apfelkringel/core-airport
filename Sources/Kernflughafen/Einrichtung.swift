@@ -356,6 +356,10 @@ extension Locale {
     static let anzeige = Locale(identifier: wort(de: "de_DE", en: "en_US"))
 }
 
+extension Date {
+    var alsUhrzeit: String { formatted(FormatStyle(date: .omitted, time: .shortened, locale: .anzeige)) }
+}
+
 extension Double {
     private static let stil = FloatingPointFormatStyle<Double>(locale: .anzeige).precision(.fractionLength(0...1))
 

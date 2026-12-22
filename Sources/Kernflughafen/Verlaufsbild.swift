@@ -29,10 +29,25 @@ struct Verlaufsbild: View {
                 .frame(height: Self.hoehe)
                 .background(Color.white.opacity(0.05))
                 .clipShape(.rect(cornerRadius: 6))
-                .accessibilityHidden(true)
-                .onContinuousHover { phase in
-                    if case .active(let ort) = phase { leitstand.zeigerAufVerlauf = ort.x } else { leitstand.zeigerAufVerlauf = nil }
+                .overlay {
+                    GeometryReader { flaeche in
+                        Color.clear.contentShape(.rect)
+                            .onContinuousHover { phase in
+                                if case .active(let ort) = phase { leitstand.zeigerAufVerlauf = ort.x } else { leitstand.zeigerAufVerlauf = nil }
+                                (waehlbar(flaeche.size.width) == nil ? NSCursor.arrow : .pointingHand).set()
+                            }
+                            .onTapGesture { ort in
+                                leitstand.zeigerAufVerlauf = ort.x
+                                guard let abschnitt = waehlbar(flaeche.size.width) else { return }
+                                leitstand.blickeZurueck(auf: abschnitt.beginn == leitstand.rueckblick?.beginn ? nil : abschnitt)
+                            }
+                    }
                 }
+                .accessibilityElement()
+                .accessibilityLabel(wort(de: "Wer zuletzt anstand", en: "Who queued recently"))
+                .accessibilityAddTraits(.isButton)
+                .accessibilityAction { leitstand.blickeZurueck(auf: leitstand.tagesverlauf.abschnitte.last(where: \.kenntProgramme)) }
+                .accessibilityHidden(!leitstand.zeigtTag)
         }
     }
 
@@ -64,7 +79,7 @@ struct Verlaufsbild: View {
     private typealias Beschriftung = (lang: String, kurz: String)
 
     private static func text(_ zeit: Date, _ summe: Int, _ gruppe: Gruppe, _ wartende: Int) -> Beschriftung {
-        let uhrzeit = zeit.formatted(Date.FormatStyle(date: .omitted, time: .shortened, locale: .anzeige))
+        let uhrzeit = zeit.alsUhrzeit
         let lang = wort(de: "\(uhrzeit): \(summe), vor allem \(gruppe.titel) (\(wartende))", en: "\(uhrzeit): \(summe), mostly \(gruppe.titel) (\(wartende))")
         return (lang, "\(uhrzeit): \(gruppe.titel) (\(wartende))")
     }
@@ -81,6 +96,10 @@ struct Verlaufsbild: View {
         return leitstand.tagesverlauf.abschnitte.last { balken($0, breite).lowerBound <= zeiger }.flatMap { balken($0, breite).upperBound + 3 > zeiger ? $0 : nil }
     }
 
+    private func waehlbar(_ breite: Double) -> Tagesverlauf.Abschnitt? {
+        leitstand.zeigtTag ? abschnitt(breite).flatMap { $0.kenntProgramme ? $0 : nil } : nil
+    }
+
     private func tagestext(_ breite: Double) -> Beschriftung? {
         guard let abschnitt = abschnitt(breite), let spitze = abschnitt.spitze else { return nil }
         return Self.text(abschnitt.beginn, Int(abschnitt.wartende.rounded()), spitze.gruppe, Int(spitze.wartende.rounded()))
@@ -90,8 +109,9 @@ struct Verlaufsbild: View {
     private func maleTag(_ c: GraphicsContext, _ groesse: CGSize) {
         let abschnitte = leitstand.tagesverlauf.abschnitte, kerne = Double(leitstand.stand?.auslastung.count ?? 10)
         let hoechste = max(abschnitte.map(\.wartende).max() ?? 0, 2 * kerne), jeWartendem = groesse.height * 0.94 / hoechste
+        let hervorgehoben = abschnitt(groesse.width)?.beginn ?? leitstand.rueckblick?.beginn
         for abschnitt in abschnitte {
-            let waagerecht = balken(abschnitt, groesse.width), gezeigt = abschnitt.beginn == self.abschnitt(groesse.width)?.beginn
+            let waagerecht = balken(abschnitt, groesse.width), gezeigt = abschnitt.beginn == hervorgehoben
             func saeule(von unten: Double, bis oben: Double, _ farbe: Color) {
                 c.fill(Path(CGRect(x: waagerecht.lowerBound, y: groesse.height - oben * jeWartendem, width: waagerecht.upperBound - waagerecht.lowerBound, height: (oben - unten) * jeWartendem)), with: .color(gezeigt ? .white : farbe))
             }

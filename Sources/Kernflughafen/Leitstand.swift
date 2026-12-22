@@ -31,6 +31,13 @@ final class Leitstand {
         didSet { UserDefaults.standard.set(zeigtTag, forKey: "zeigtTag") }
     }
     var zeigerAufVerlauf: CGFloat?
+    /// Steht still, auch wenn der Abschnitt noch läuft. Sonst wanderten die Zeilen unter dem Zeiger weg.
+    struct Rueckblick {
+        let beginn: Date, ende: Date
+        let reihe: [Posten.ID]
+        let wartende: [Posten.ID: Double]
+    }
+    private(set) var rueckblick: Rueckblick?
     var gewaehlt: Gruppe? { didSet { halle.gewaehlt = gewaehlt } }
     var mass = Mass.kerne
     var spalteOffen = UserDefaults.standard.object(forKey: "spalteOffen") as? Bool ?? true {
@@ -100,6 +107,7 @@ final class Leitstand {
         let figur = figur(bei: ort)
         let gruppe = (figur?.bahn ?? halle.bahn(bei: ort)).flatMap(gruppe)
         let warGewaehlt = gruppe == gewaehlt && spalteOffen, warAufgeklappt = aufgeklappt
+        rueckblick = nil
         gewaehlt = gruppe
         aufgeklappt = figur.flatMap { figur in liste.first { $0.id.programm == figur.programm }?.id }
         if warGewaehlt, aufgeklappt == nil || aufgeklappt == warAufgeklappt {
@@ -109,7 +117,26 @@ final class Leitstand {
         if gewaehlt != nil { spalteOffen = true }
     }
 
+    func blickeZurueck(auf abschnitt: Tagesverlauf.Abschnitt?) {
+        gewaehlt = nil
+        aufgeklappt = nil
+        rueckblick = abschnitt.map {
+            let anstehende = $0.anstehende
+            return Rueckblick(beginn: $0.beginn, ende: min($0.beginn.addingTimeInterval(Tagesverlauf.laenge), gemessenUm),
+                              reihe: anstehende.map(\.id), wartende: Dictionary(uniqueKeysWithValues: anstehende.map { ($0.id, $0.wartende) }))
+        }
+        if rueckblick != nil { spalteOffen = true }
+    }
+
+    /// Der nächste Abschnitt davor (-1) oder danach (1), über Lücken hinweg.
+    func nachbar(_ richtung: Int) -> Tagesverlauf.Abschnitt? {
+        guard let rueckblick else { return nil }
+        let bekannte = tagesverlauf.abschnitte.filter(\.kenntProgramme)
+        return richtung < 0 ? bekannte.last { $0.beginn < rueckblick.beginn } : bekannte.first { $0.beginn > rueckblick.beginn }
+    }
+
     func zeige(_ gruppe: Gruppe) {
+        rueckblick = nil
         gewaehlt = gruppe
         spalteOffen = true
     }
@@ -119,13 +146,13 @@ final class Leitstand {
     /// Über `stand` erfährt SwiftUI, dass sich die Simulation geändert hat.
     var bahnen: [Simulation.Bahn] { stand == nil ? [] : simulation.bahnen }
 
-    var liste: [Posten] { rangliste.liste(nach: mass, istGewaehlt) }
+    var liste: [Posten] { rueckblick.map { $0.reihe.map(posten) } ?? rangliste.liste(nach: mass, istGewaehlt) }
     private func istGewaehlt(_ gruppe: Gruppe) -> Bool {
         gewaehlt == nil || gruppe == gewaehlt || (gewaehlt == .rest && simulation.bahn(gruppe) == simulation.bahn(.rest))
     }
     var geister: [Posten] { rangliste.liste(nach: .speicher) { $0 == .geister }.filter { !$0.eigene.isEmpty } }
     /// Gleiche Zahl, gleicher Balken. Sonst sähe die sortierte Liste unsortiert aus.
-    func wert(_ posten: Posten) -> Double { mass.gerundet(posten) }
+    func wert(_ posten: Posten) -> Double { rueckblick.map { $0.wartende[posten.id, default: 0] } ?? mass.gerundet(posten) }
 
     func stelle(_ posten: [Posten], hinten: Bool) {
         if hinten {

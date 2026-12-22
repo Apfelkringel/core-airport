@@ -9,12 +9,14 @@ struct Spalte: View {
     private struct Auswahl: Hashable {
         let gruppe: Gruppe?
         let mass: Mass
+        let rueckblick: Date?
     }
 
     private func inhalt(_ posten: Posten, _ groesster: Double) -> Inhalt {
         let gruppe = posten.id.gruppe == leitstand.gewaehlt || posten.id.gruppe.titel == posten.id.programm.titel ? nil : posten.id.gruppe.titel
         let herkunft = [gruppe, posten.id.ort.map(Titel.von)].compactMap(\.self).joined(separator: " / ")
         let wert = switch leitstand.mass {
+        case _ where leitstand.rueckblick != nil: leitstand.wert(posten).alsZahl
         case .heute: posten.heute.alsRechenzeit
         case _ where posten.exemplare == 0: wort(de: "beendet", en: "ended")
         case .speicher: posten.speicherGB.alsGB
@@ -24,16 +26,37 @@ struct Spalte: View {
                       bahn: leitstand.bahn(posten.id.gruppe), stehtHinten: posten.stehtHinten, hatKoffer: posten.hatKoffer, wirdErwartet: leitstand.wirdErwartet(posten.id))
     }
 
+    private func blaettern(_ richtung: Int, _ name: String, _ zeichen: String) -> some View {
+        let nachbar = leitstand.nachbar(richtung)
+        return Button { leitstand.blickeZurueck(auf: nachbar) } label: {
+            Label(name, systemImage: zeichen).labelStyle(.iconOnly).frame(width: 24, height: 24).contentShape(.rect)
+        }
+        .buttonStyle(.plain).disabled(nachbar == nil).help(name)
+    }
+
+    private func schliessen(_ name: String, _ tu: @escaping () -> Void) -> some View {
+        Button(name, systemImage: "xmark.circle.fill", action: tu).labelStyle(.iconOnly).buttonStyle(.plain).foregroundStyle(.secondary).help(name)
+    }
+
     var body: some View {
         @Bindable var leitstand = leitstand
         let liste = leitstand.liste
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 8) {
-                if let gruppe = leitstand.gewaehlt {
+                if let rueckblick = leitstand.rueckblick {
+                    // Beide Pfeile stehen vor der Uhrzeit, damit sie beim Blättern unter dem Zeiger bleiben.
+                    HStack(spacing: 0) {
+                        blaettern(-1, wort(de: "Davor", en: "Earlier"), "chevron.left")
+                        blaettern(1, wort(de: "Danach", en: "Later"), "chevron.right")
+                    }
+                    .padding(.leading, -7)
+                    let beginn = rueckblick.beginn.alsUhrzeit, ende = rueckblick.ende.alsUhrzeit
+                    Text(beginn == ende ? beginn : "\(beginn)–\(ende)").monospacedDigit()
+                    schliessen(wort(de: "Zurück zu jetzt", en: "Back to now")) { leitstand.blickeZurueck(auf: nil) }
+                } else if let gruppe = leitstand.gewaehlt {
                     Circle().fill(Color(nsColor: Farben.bahnen[leitstand.bahn(gruppe)])).frame(width: 10, height: 10)
                     Text(gruppe.titel).lineLimit(1)
-                    Button(wort(de: "Alle Bahnen zeigen", en: "Show all lanes"), systemImage: "xmark.circle.fill") { leitstand.gewaehlt = nil }
-                        .labelStyle(.iconOnly).buttonStyle(.plain).foregroundStyle(.secondary)
+                    schliessen(wort(de: "Alle Bahnen zeigen", en: "Show all lanes")) { leitstand.gewaehlt = nil }
                 } else {
                     Text(wort(de: "Alle Bahnen", en: "All lanes"))
                 }
@@ -54,6 +77,12 @@ struct Spalte: View {
                 Text(wort(de: "Heute", en: "Today")).tag(Mass.heute)
             }
             .pickerStyle(.segmented).labelsHidden()
+            .opacity(leitstand.rueckblick == nil ? 1 : 0).disabled(leitstand.rueckblick != nil).accessibilityHidden(leitstand.rueckblick != nil)
+            .overlay(alignment: .trailing) {
+                if leitstand.rueckblick != nil {
+                    Text(wort(de: "wollten rechnen", en: "wanted a core")).font(.system(size: 12)).foregroundStyle(Color.nebensache).padding(.trailing, 2)
+                }
+            }
             .padding(.horizontal, 14).padding(.vertical, 10)
             ScrollViewReader { rolle in
                 ScrollView {
@@ -70,7 +99,7 @@ struct Spalte: View {
                     .animation(wenigerBewegung ? nil : .smooth(duration: 0.4), value: liste.map(\.id))
                 }
                 // Eine andere Auswahl ist eine andere Liste. Sie beginnt oben, statt dass alle Zeilen durcheinanderlaufen.
-                .id(Auswahl(gruppe: leitstand.gewaehlt, mass: leitstand.mass))
+                .id(Auswahl(gruppe: leitstand.gewaehlt, mass: leitstand.mass, rueckblick: leitstand.rueckblick?.beginn))
                 .onChange(of: leitstand.aufgeklappt) { _, neu in if let neu { rolle.scrollTo(neu) } }
             }
         }
@@ -147,7 +176,7 @@ private struct Einzelheiten: View {
 
     var body: some View {
         let posten = leitstand.posten(id)
-        HStack(spacing: 14) {
+        HStack(spacing: 10) {
             if posten.exemplare == 0 {
                 Text(wort(de: "läuft nicht mehr", en: "no longer running"))
             } else {
@@ -157,7 +186,7 @@ private struct Einzelheiten: View {
                 if leitstand.mass != .heute, posten.heute >= 60 { Text(wort(de: "heute \(posten.heute.alsRechenzeit)", en: "\(posten.heute.alsRechenzeit) today")) }
             }
         }
-        .font(.system(size: 11.5)).foregroundStyle(Color.nebensache).padding(.leading, 38)
+        .font(.system(size: 11.5)).foregroundStyle(Color.nebensache).lineLimit(1).minimumScaleFactor(0.8).padding(.leading, 38)
         let ordner = posten.ordner.flatMap { $0 == "/" ? nil : $0 }
         if posten.starter != nil || ordner != nil {
             HStack(spacing: 5) {
