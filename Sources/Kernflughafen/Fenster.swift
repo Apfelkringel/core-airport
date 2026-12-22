@@ -69,7 +69,7 @@ private struct Tafel: View {
             if let stand {
                 ViewThatFits(in: .horizontal) {
                     Verlaufsbild(leitstand: leitstand).frame(width: 250)
-                    Verlaufsbild(leitstand: leitstand).frame(width: 120)
+                    Verlaufsbild(leitstand: leitstand).frame(width: 150)
                     Color.clear.frame(width: 0, height: 0)
                 }
                 .layoutPriority(1)

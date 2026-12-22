@@ -620,3 +620,19 @@ private func antwort(_ marke: String, pruefsumme: String?, text: String = "", pa
     istAn = true
     #expect(merke(stau: false) && merke(stau: false), "Ohne Stau von Hand gemacht, bleibt bis zum Klick")
 }
+
+@Test func tagesverlaufNenntDenSchuldigen() throws {
+    let beginn = Date(timeIntervalSinceReferenceDate: 600_000)
+    var tag = Tagesverlauf()
+    tag.merke(stand([laden: 30, .macos: 2], verbrauch: [:]).posten, um: beginn, nach: 2)
+    tag.merke(stand([laden: 6, .macos: 2], verbrauch: [:]).posten, um: beginn.addingTimeInterval(10), nach: 10)
+    tag.merke(stand([agenten: 4], verbrauch: [:]).posten, um: beginn.addingTimeInterval(5000), nach: 4990)
+    tag = try JSONDecoder().decode(Tagesverlauf.self, from: JSONEncoder().encode(tag))
+
+    #expect(tag.abschnitte.map(\.beginn) == [beginn, beginn.addingTimeInterval(4800)], "Ohne Messung bleibt eine Lücke")
+    #expect(tag.abschnitte.map(\.wartende) == [12, 4], "Seltenere Messungen zählen länger")
+    #expect(tag.abschnitte[0].spitze?.gruppe == laden)
+
+    tag.merke([], um: beginn.addingTimeInterval(87_100), nach: 2)
+    #expect(tag.abschnitte.count == 2, "Älter als ein Tag fällt weg")
+}

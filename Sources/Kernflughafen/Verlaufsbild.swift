@@ -10,18 +10,38 @@ struct Verlaufsbild: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 3) {
             GeometryReader { flaeche in
-                Text(beschriftung(flaeche.size.width)).font(.system(size: 12)).foregroundStyle(Color.nebensache).lineLimit(1)
+                if let text = leitstand.zeigtTag ? tagestext(flaeche.size.width) : beschriftung(flaeche.size.width) {
+                    ViewThatFits(in: .horizontal) {
+                        Text(text.lang)
+                        Text(text.kurz)
+                    }
+                    .foregroundStyle(Color.nebensache)
+                } else {
+                    HStack(spacing: 12) {
+                        reiter(wort(de: "10 Minuten", en: "10 minutes"), tag: false)
+                        reiter(wort(de: "24 Stunden", en: "24 hours"), tag: true)
+                    }
+                }
             }
+            .font(.system(size: 12)).lineLimit(1)
             .frame(height: 15)
-            Canvas { c, groesse in male(c, groesse) }
+            Canvas { c, groesse in if leitstand.zeigtTag { maleTag(c, groesse) } else { male(c, groesse) } }
                 .frame(height: Self.hoehe)
                 .background(Color.white.opacity(0.05))
                 .clipShape(.rect(cornerRadius: 6))
+                .accessibilityHidden(true)
                 .onContinuousHover { phase in
                     if case .active(let ort) = phase { leitstand.zeigerAufVerlauf = ort.x } else { leitstand.zeigerAufVerlauf = nil }
                 }
         }
-        .accessibilityHidden(true)
+    }
+
+    private func reiter(_ name: String, tag: Bool) -> some View {
+        let istAn = leitstand.zeigtTag == tag
+        return Button(name) { leitstand.zeigtTag = tag }
+            .buttonStyle(.plain).fixedSize()
+            .foregroundStyle(istAn ? .white : Color.nebensache)
+            .accessibilityAddTraits(istAn ? .isSelected : [])
     }
 
     private var ende: Date { verlauf.punkte.last?.zeit ?? .now }
@@ -34,11 +54,50 @@ struct Verlaufsbild: View {
             .flatMap { abs(x($0.zeit, breite) - zeiger) < 8 ? $0 : nil }
     }
 
-    private func beschriftung(_ breite: Double) -> String {
+    private func beschriftung(_ breite: Double) -> Beschriftung? {
         guard let punkt = punkt(breite), let spitze = punkt.bahnen.max(by: { $0.wartende < $1.wartende }), let gruppe = spitze.gruppe
-        else { return wort(de: "letzte 10 Minuten", en: "last 10 minutes") }
-        let uhrzeit = punkt.zeit.formatted(Date.FormatStyle(date: .omitted, time: .shortened, locale: .anzeige))
-        return wort(de: "\(uhrzeit): \(punkt.summe), vor allem \(gruppe.titel) (\(spitze.wartende))", en: "\(uhrzeit): \(punkt.summe), mostly \(gruppe.titel) (\(spitze.wartende))")
+        else { return nil }
+        return Self.text(punkt.zeit, punkt.summe, gruppe, spitze.wartende)
+    }
+
+    /// Wird es eng, fällt die Summe weg, nie der Name.
+    private typealias Beschriftung = (lang: String, kurz: String)
+
+    private static func text(_ zeit: Date, _ summe: Int, _ gruppe: Gruppe, _ wartende: Int) -> Beschriftung {
+        let uhrzeit = zeit.formatted(Date.FormatStyle(date: .omitted, time: .shortened, locale: .anzeige))
+        let lang = wort(de: "\(uhrzeit): \(summe), vor allem \(gruppe.titel) (\(wartende))", en: "\(uhrzeit): \(summe), mostly \(gruppe.titel) (\(wartende))")
+        return (lang, "\(uhrzeit): \(gruppe.titel) (\(wartende))")
+    }
+
+    private func balken(_ abschnitt: Tagesverlauf.Abschnitt, _ breite: Double) -> ClosedRange<Double> {
+        let jeSekunde = breite / Tagesverlauf.dauer, beginn = breite + abschnitt.beginn.timeIntervalSince(leitstand.gemessenUm) * jeSekunde
+        // Auf halbe Punkte, sonst bleiben zwischen den Balken helle Fugen.
+        func rund(_ x: Double) -> Double { (max(0, min(breite, x)) * 2).rounded() / 2 }
+        return rund(beginn)...rund(beginn + Tagesverlauf.laenge * jeSekunde)
+    }
+
+    private func abschnitt(_ breite: Double) -> Tagesverlauf.Abschnitt? {
+        guard let zeiger else { return nil }
+        return leitstand.tagesverlauf.abschnitte.last { balken($0, breite).lowerBound <= zeiger }.flatMap { balken($0, breite).upperBound + 3 > zeiger ? $0 : nil }
+    }
+
+    private func tagestext(_ breite: Double) -> Beschriftung? {
+        guard let abschnitt = abschnitt(breite), let spitze = abschnitt.spitze else { return nil }
+        return Self.text(abschnitt.beginn, Int(abschnitt.wartende.rounded()), spitze.gruppe, Int(spitze.wartende.rounded()))
+    }
+
+    /// Rot ist, wer keinen Kern mehr abbekommt.
+    private func maleTag(_ c: GraphicsContext, _ groesse: CGSize) {
+        let abschnitte = leitstand.tagesverlauf.abschnitte, kerne = Double(leitstand.stand?.auslastung.count ?? 10)
+        let hoechste = max(abschnitte.map(\.wartende).max() ?? 0, 2 * kerne), jeWartendem = groesse.height * 0.94 / hoechste
+        for abschnitt in abschnitte {
+            let waagerecht = balken(abschnitt, groesse.width), gezeigt = abschnitt.beginn == self.abschnitt(groesse.width)?.beginn
+            func saeule(von unten: Double, bis oben: Double, _ farbe: Color) {
+                c.fill(Path(CGRect(x: waagerecht.lowerBound, y: groesse.height - oben * jeWartendem, width: waagerecht.upperBound - waagerecht.lowerBound, height: (oben - unten) * jeWartendem)), with: .color(gezeigt ? .white : farbe))
+            }
+            saeule(von: 0, bis: min(abschnitt.wartende, kerne), Color(nsColor: Farben.bahnen[1]))
+            if abschnitt.wartende > kerne { saeule(von: kerne, bis: abschnitt.wartende, Color(nsColor: Farben.bahnen[5])) }
+        }
     }
 
     private func male(_ c: GraphicsContext, _ groesse: CGSize) {

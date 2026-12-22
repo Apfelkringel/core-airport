@@ -18,6 +18,7 @@ The numbers are measured. Which traveller stands at which desk is staged, becaus
 
 - "Send to back" moves a program or a whole project to the efficiency cores, and "Bring forward" undoes it. A single program can stay there after a restart.
 - "Make Room" appears in the top bar during a jam. Test browsers, scripts and tools move to the efficiency cores, and so does anything that starts later. Small services such as VPNs or device drivers stay in front. Your apps keep the performance cores until you click "Undo". It is always available in the menu bar. Tick "On every jam" and the app does it by itself while you use the Mac. After 5 minutes without input, everything may use the performance cores again.
+- The graph in the top bar shows the last 10 minutes or the last 24 hours. Red means more processes wanted to run than there are cores. Point at it to see when that was and who queued the most.
 - "Today" counts CPU time per program since midnight, as long as the app is running.
 - Browsers that automated tests left behind can be quit with one button. It asks first.
 - "Notify Me About Jams" in the View menu notifies you when more than twice as many processes as cores have wanted to run for a minute.

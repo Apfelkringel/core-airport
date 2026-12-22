@@ -26,6 +26,10 @@ final class Leitstand {
     var istLive: Bool { stand != nil && anzeige.alter == nil }
     private(set) var rangliste = Rangliste()
     var verlauf = Verlauf()
+    var tagesverlauf = Tagesverlauf()
+    var zeigtTag = UserDefaults.standard.bool(forKey: "zeigtTag") {
+        didSet { UserDefaults.standard.set(zeigtTag, forKey: "zeigtTag") }
+    }
     var zeigerAufVerlauf: CGFloat?
     var gewaehlt: Gruppe? { didSet { halle.gewaehlt = gewaehlt } }
     var mass = Mass.kerne
@@ -73,6 +77,7 @@ final class Leitstand {
 
     init(spieltFilm: Bool = false) {
         self.spieltFilm = spieltFilm
+        if spieltFilm { zeigtTag = false }
         halle.vorJedemBild = { [weak self] dauer in
             guard let self, istLive, halle.istZuSehen else { return }
             if brauchtVorlauf { laufeVor() }
@@ -199,6 +204,7 @@ final class Leitstand {
     }
 
     private func ladeVerlauf() {
+        tagesverlauf = UserDefaults.standard.lies("tagesverlauf") ?? tagesverlauf
         guard let alter: Verlauf = UserDefaults.standard.lies("verlauf"), let letzter = alter.punkte.last else { return }
         verlauf = alter
         simulation = Simulation(wie: letzter.bahnen.map(\.gruppe))
@@ -206,6 +212,7 @@ final class Leitstand {
 
     private func sichereVerlauf() {
         UserDefaults.standard.schreibe(verlauf, "verlauf")
+        UserDefaults.standard.schreibe(tagesverlauf, "tagesverlauf")
         verlaufGesichert = .now
     }
 
@@ -239,6 +246,7 @@ final class Leitstand {
         simulation.uebernimm(neu, neuBeginnen: neuBeginnen, nach: sekunden, ohneZuschauer: istVerdeckt)
         rangliste.uebernimm(neu, neuBeginnen: neuBeginnen, haeltStill: zeigerInListeBewegt.timeIntervalSinceNow > -3, nach: sekunden)
         verlauf.merke(simulation.bahnen.map { ($0.gruppe, $0.wollenRechnen) }, um: zeit)
+        tagesverlauf.merke(neu.posten, um: zeit, nach: sekunden)
         stand = neu
         gemessenUm = zeit
         if neuBeginnen { stauwache.unterbrich() }
