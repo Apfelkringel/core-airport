@@ -10,12 +10,12 @@ final class Meldungen: NSObject, UNUserNotificationCenterDelegate {
     @ObservationIgnored var beiPlatzwunsch: @MainActor () -> Void = {}
     @ObservationIgnored var beiUpdate: @MainActor () -> Void = {}
 
-    nonisolated private static let platzMachen = "platzMachen", mitKnopf = "mitKnopf", gruppe = "gruppe", stau = "stau", update = "update"
+    nonisolated private static let appsZuerst = "appsZuerst", mitKnopf = "mitKnopf", gruppe = "gruppe", stau = "stau", update = "update"
 
     func richteEin() {
         let zentrale = UNUserNotificationCenter.current()
         zentrale.delegate = self
-        let knopf = UNNotificationAction(identifier: Self.platzMachen, title: wort(de: "Platz machen", en: "Make Room"))
+        let knopf = UNNotificationAction(identifier: Self.appsZuerst, title: wort(de: "Meine Apps zuerst", en: "My Apps First"))
         zentrale.setNotificationCategories([UNNotificationCategory(identifier: Self.mitKnopf, actions: [knopf], intentIdentifiers: [])])
     }
 
@@ -74,7 +74,7 @@ final class Meldungen: NSObject, UNUserNotificationCenterDelegate {
 
     nonisolated func userNotificationCenter(_: UNUserNotificationCenter, didReceive antwort: UNNotificationResponse) async {
         if antwort.notification.request.identifier == Self.update { return await beiUpdate() }
-        if antwort.actionIdentifier == Self.platzMachen { return await beiPlatzwunsch() }
+        if antwort.actionIdentifier == Self.appsZuerst { return await beiPlatzwunsch() }
         guard let daten = antwort.notification.request.content.userInfo[Self.gruppe] as? Data, let gruppe = try? JSONDecoder().decode(Gruppe.self, from: daten) else { return }
         await beiAntwort(gruppe)
     }

@@ -38,12 +38,7 @@ struct Menueleiste: View {
                 }
             }
             let hintere = leitstand.hintere
-            if leitstand.hatPlatzGemacht {
-                Button(wort(de: "Wieder vorlassen", en: "Undo Make Room")) { leitstand.beendePlatz() }
-            } else {
-                Button(wort(de: "Platz machen", en: "Make Room")) { leitstand.machePlatz() }
-            }
-            if !leitstand.hatPlatzGemacht, !hintere.isEmpty { Button(wort(de: "Alle vorlassen", en: "Bring All Forward")) { leitstand.stelle(hintere, hinten: false) } }
+            if !leitstand.appsZuerst, !hintere.isEmpty { Button(wort(de: "Alle vorlassen", en: "Bring All Forward")) { leitstand.stelle(hintere, hinten: false) } }
             Divider()
         }
         Stauschalter(leitstand: leitstand, meldungen: meldungen)
@@ -74,7 +69,7 @@ struct Stauschalter: View {
     let meldungen: Meldungen
 
     var body: some View {
-        Toggle(wort(de: "Bei Stau von selbst Platz machen", en: "Make Room Automatically During Jams"), isOn: $leitstand.machtVonSelbstPlatz)
+        Toggle(wort(de: "Meine Apps zuerst", en: "My Apps First"), isOn: $leitstand.appsZuerst)
         Toggle(wort(de: "Bei Stau melden", en: "Notify Me About Jams"), isOn: Binding { meldungen.meldetStau } set: { meldungen.schalte($0) })
     }
 }

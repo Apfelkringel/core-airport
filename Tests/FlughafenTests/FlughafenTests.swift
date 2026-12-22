@@ -567,12 +567,12 @@ private func antwort(_ marke: String, pruefsumme: String?, text: String = "", pa
     let messung = Stand(auslastung: [1, 1, 0.5, 0.5], sparkerne: 2, posten: [app, testbrowser, skript, system, ruhend, eigenes, dienst, umwandlung, chat], ausgelagertGB: 0)
 
     var platz = Platzmacher()
-    #expect(platz.merke(messung, nach: 2).isEmpty, "Von selbst schiebt er niemanden")
+    #expect(platz.merke(messung).isEmpty, "Von selbst schiebt er niemanden")
     platz.beginne()
-    #expect(Set(platz.merke(messung, nach: 2).map(\.id)) == [testbrowser.id, skript.id, umwandlung.id], "Apps, macOS und kleine Dienste bleiben vorn")
+    #expect(Set(platz.merke(messung).map(\.id)) == [testbrowser.id, skript.id, umwandlung.id], "Apps, macOS und kleine Dienste bleiben vorn")
     platz.nimmAus([skript.id])
-    #expect(Set(platz.merke(messung, nach: 60).map(\.id)) == [testbrowser.id, umwandlung.id], "Wen man selbst vorlässt, der bleibt vorn")
-    #expect(abs(platz.frei - 0.5) < 0.01, "Es zählen nur die schnellen Kerne")
+    #expect(Set(platz.merke(messung).map(\.id)) == [testbrowser.id, umwandlung.id], "Wen man selbst vorlässt, der bleibt vorn")
+    #expect(platz.machenPlatz == 2)
     platz.beginne()
     #expect(platz.beende() == [testbrowser.id, umwandlung.id], "Was vorher schon hinten stand, bleibt dort")
     #expect(!platz.istAn)
@@ -597,29 +597,25 @@ private func antwort(_ marke: String, pruefsumme: String?, text: String = "", pa
     #expect(gruppen(nachher).contains(agenten))
 }
 
-@Test func platzautomatikBremstNurFuerJemandenAmMac() {
-    var automatik = Platzautomatik(), istAn = false
-    func merke(stau: Bool = true, ruhe: Double = 0) -> Bool {
-        switch automatik.merke(istAn: istAn, istStau: stau, ruhe: ruhe) {
-        case .beginne: istAn = true
-        case .beende: istAn = false
-        case nil: break
-        }
+@Test func appsGehenNurVorSolangeJemandDaIst() {
+    var istAn = false
+    func danach(stau: Bool = true, ruhe: Double = 0) -> Bool {
+        istAn = Platzautomatik.machtPlatz(schon: istAn, istStau: stau, ruhe: ruhe)
         return istAn
     }
-    #expect(!merke(stau: false))
-    #expect(!merke(ruhe: 100), "Niemand da, niemand hat etwas davon")
-    #expect(merke())
-    #expect(merke(ruhe: 200), "Wer liest, ist noch da")
-    #expect(!merke(ruhe: 301), "Allein darf der Hintergrund wieder voll rechnen")
-    #expect(merke(), "Zurück am Mac")
-    istAn = false
-    #expect(!merke() && !merke(), "Vom Nutzer aufgehoben, das gilt für diesen Stau")
-    #expect(!merke(stau: false))
-    #expect(merke(), "Neuer Stau")
-    #expect(!merke(stau: false), "Stau vorbei")
-    istAn = true
-    #expect(merke(stau: false) && merke(stau: false), "Ohne Stau von Hand gemacht, bleibt bis zum Klick")
+    #expect(!danach(stau: false))
+    #expect(!danach(ruhe: 100), "Niemand da, niemand hat etwas davon")
+    #expect(danach())
+    #expect(danach(ruhe: 200), "Wer liest, ist noch da")
+    #expect(!danach(ruhe: 301), "Allein darf der Hintergrund wieder voll rechnen")
+    #expect(danach(), "Zurück am Mac")
+    #expect(!danach(stau: false), "Stau vorbei")
+
+    var wache = Stauwache()
+    wache.nimmStauAn(10, kerne: 10)
+    #expect(!wache.istStau)
+    wache.nimmStauAn(11, kerne: 10)
+    #expect(wache.istStau, "Wer den Schalter umlegt, wartet nicht erst eine Minute")
 }
 
 @Test func tagesverlaufNenntDenSchuldigen() throws {

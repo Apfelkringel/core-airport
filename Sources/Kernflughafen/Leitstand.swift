@@ -13,9 +13,8 @@ final class Leitstand {
         var speicher = ""
         var alter: Int?
         var haengt = false
-        var istStau = false
-        /// Freie schnelle Kerne in Prozent, solange der Platzmacher an ist.
-        var frei: Int?
+        /// Wie viele Programme den Apps gerade Platz machen. Ohne Stau niemand.
+        var machenPlatz: Int?
     }
 
     private(set) var anzeige = Anzeige()
@@ -28,7 +27,7 @@ final class Leitstand {
     var verlauf = Verlauf()
     var tagesverlauf = Tagesverlauf()
     var zeigtTag = UserDefaults.standard.bool(forKey: "zeigtTag") {
-        didSet { UserDefaults.standard.set(zeigtTag, forKey: "zeigtTag") }
+        didSet { sichere(zeigtTag, "zeigtTag") }
     }
     var zeigerAufVerlauf: CGFloat?
     /// Steht still, auch wenn der Abschnitt noch läuft. Sonst wanderten die Zeilen unter dem Zeiger weg.
@@ -42,13 +41,15 @@ final class Leitstand {
     var mass = Mass.kerne
     var spalteOffen = UserDefaults.standard.object(forKey: "spalteOffen") as? Bool ?? true {
         didSet {
-            UserDefaults.standard.set(spalteOffen, forKey: "spalteOffen")
+            sichere(spalteOffen, "spalteOffen")
             // Eine verschwundene Spalte meldet nicht mehr, dass der Zeiger sie verlässt.
             halle.hervorgehoben = nil
         }
     }
     var aufgeklappt: Posten.ID?
     var frage: [Posten] = []
+    /// Bis zur nächsten Messung steht in der Liste noch, wer eben erst wieder vor durfte.
+    private var vorgelassene: Set<Posten.ID> = []
     /// Diese Anordnungen gelten auch nach dem nächsten Start der App wieder.
     private var dauerhafte: Set<Posten.ID> = UserDefaults.standard.lies("dauerhaftHinten") ?? [] {
         didSet { UserDefaults.standard.schreibe(dauerhafte, "dauerhaftHinten") }
@@ -68,11 +69,12 @@ final class Leitstand {
     @ObservationIgnored private var speicherwache = Speicherwache()
     private var fertigwache = Fertigwache()
     private var platzmacher = Platzmacher()
-    @ObservationIgnored private var platzautomatik = Platzautomatik()
-    var machtVonSelbstPlatz = UserDefaults.standard.bool(forKey: "machtVonSelbstPlatz") {
+    /// Der Name in den Einstellungen stammt aus 3.3.
+    var appsZuerst = UserDefaults.standard.bool(forKey: "machtVonSelbstPlatz") {
         didSet {
-            UserDefaults.standard.set(machtVonSelbstPlatz, forKey: "machtVonSelbstPlatz")
-            platzautomatik = Platzautomatik()
+            sichere(appsZuerst, "machtVonSelbstPlatz")
+            if appsZuerst, let stand { stauwache.nimmStauAn(simulation.bahnen.reduce(0) { $0 + $1.wollenRechnen }, kerne: stand.auslastung.count) }
+            regelePlatz()
         }
     }
     @ObservationIgnored var beiStau: (_ wartende: Int, _ kerne: Int) -> Void = { _, _ in }
@@ -84,12 +86,20 @@ final class Leitstand {
 
     init(spieltFilm: Bool = false) {
         self.spieltFilm = spieltFilm
-        if spieltFilm { zeigtTag = false }
+        if spieltFilm {
+            zeigtTag = false
+            appsZuerst = false
+        }
         halle.vorJedemBild = { [weak self] dauer in
             guard let self, istLive, halle.istZuSehen else { return }
             if brauchtVorlauf { laufeVor() }
             bewege(um: dauer)
         }
+    }
+
+    /// Der Film stellt die App um. Das soll die Einstellungen der echten nicht ändern.
+    private func sichere(_ wert: Bool, _ name: String) {
+        if !spieltFilm { UserDefaults.standard.set(wert, forKey: name) }
     }
 
     func zeige(auf ort: CGPoint?) {
@@ -156,39 +166,35 @@ final class Leitstand {
 
     func stelle(_ posten: [Posten], hinten: Bool) {
         if hinten {
-            Task { await messung.schickeNachHinten(posten) }
+            schicke(posten)
         } else {
             let aufgehoben = posten.reduce(into: Set()) { $0.formUnion($1.anordnungen) }
             dauerhafte.subtract(aufgehoben)
             platzmacher.nimmAus(aufgehoben.union(posten.map(\.id)))
-            Task { await messung.lassVor(aufgehoben) }
+            lassVor(aufgehoben)
         }
     }
 
-    var hatPlatzGemacht: Bool { platzmacher.istAn }
-
-    func machePlatz() {
-        platzmacher.beginne()
-        if let stand { schickeNaechste(stand, nach: 0) }
+    private func schicke(_ posten: [Posten]) {
+        vorgelassene.subtract(posten.map(\.id))
+        Task { await messung.schickeNachHinten(posten) }
     }
 
-    func beendePlatz() {
-        let aufgehoben = platzmacher.beende().subtracting(dauerhafte)
+    private func lassVor(_ aufgehoben: Set<Posten.ID>) {
+        vorgelassene.formUnion(aufgehoben)
         Task { await messung.lassVor(aufgehoben) }
     }
 
-    private func macheVonSelbstPlatz() {
+    private func regelePlatz() {
+        guard let stand, !spieltFilm else { return }
         let ruhe = CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: CGEventType(rawValue: ~0)!)
-        switch platzautomatik.merke(istAn: platzmacher.istAn, istStau: stauwache.istStau, ruhe: ruhe) {
-        case .beginne: machePlatz()
-        case .beende: beendePlatz()
-        case nil: break
+        if appsZuerst, Platzautomatik.machtPlatz(schon: platzmacher.istAn, istStau: stauwache.istStau, ruhe: ruhe) {
+            platzmacher.beginne()
+            let naechste = platzmacher.merke(stand)
+            if !naechste.isEmpty { schicke(naechste) }
+        } else if platzmacher.istAn {
+            lassVor(platzmacher.beende().subtracting(dauerhafte))
         }
-    }
-
-    private func schickeNaechste(_ stand: Stand, nach sekunden: Double) {
-        let naechste = platzmacher.merke(stand, nach: sekunden)
-        if !naechste.isEmpty { Task { await messung.schickeNachHinten(naechste) } }
     }
 
     func bleibtHinten(_ posten: Posten) -> Bool { !dauerhafte.isDisjoint(with: posten.anordnungen) }
@@ -200,7 +206,7 @@ final class Leitstand {
     var vielrechner: [Simulation.Bahn] { Array(bahnen.filter { $0.gruppe != nil && $0.verbrauch >= 0.1 }.sorted { $0.verbrauch > $1.verbrauch }.prefix(3)) }
     func posten(_ id: Posten.ID) -> Posten { rangliste[id] }
     func posten(_ gruppe: Gruppe) -> [Posten] { rangliste.liste(nach: .kerne) { $0 == gruppe } }
-    var hintere: [Posten] { rangliste.liste(nach: .kerne).filter(\.stehtHinten) }
+    var hintere: [Posten] { rangliste.liste(nach: .kerne).filter { !$0.anordnungen.isSubset(of: vorgelassene) } }
 
     func wirdErwartet(_ id: Posten.ID) -> Bool { fertigwache.erwartet(id) }
 
@@ -278,11 +284,10 @@ final class Leitstand {
         gemessenUm = zeit
         if neuBeginnen { stauwache.unterbrich() }
         speicherwache.merke(neu, um: zeit)
-        schickeNaechste(neu, nach: sekunden)
         if !fertigwache.istLeer { fertigwache.merke(Set(neu.posten.map(\.id)), um: zeit).forEach(beiFertig) }
         let wartende = simulation.bahnen.reduce(0) { $0 + $1.wollenRechnen }
         let stautSichNeu = stauwache.merke(wartende, kerne: neu.auslastung.count, um: zeit)
-        if machtVonSelbstPlatz, !spieltFilm { macheVonSelbstPlatz() }
+        regelePlatz()
         if stautSichNeu { beiStau(wartende, neu.auslastung.count) }
         if neuBeginnen {
             laufeVor()
@@ -323,8 +328,7 @@ final class Leitstand {
                 neu.speicherfresser = fresser.gruppe
                 neu.speicher = fresser.speicherGB.alsGB
             }
-            neu.istStau = stauwache.istStau && !spieltFilm
-            neu.frei = platzmacher.istAn ? Int((platzmacher.frei * 10).rounded()) * 10 : nil
+            neu.machenPlatz = platzmacher.istAn ? platzmacher.machenPlatz : nil
             neu.kerne = simulation.amMeisten.map { simulation.bahnen[$0].verbrauch.alsKerne } ?? ""
         }
         if neu != anzeige { anzeige = neu }

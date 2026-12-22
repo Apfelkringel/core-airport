@@ -79,8 +79,8 @@ final class Betrieb: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_: Notification) {
         meldungen.richteEin()
         leitstand.beiStau = { [leitstand, meldungen] wartende, kerne in
-            // Wer schon Platz gemacht hat, weiß vom Stau.
-            if !leitstand.hatPlatzGemacht { meldungen.meldeStau(wartende, auf: kerne, vorn: leitstand.vielrechner.first) }
+            // Dann ist schon alles getan, was die Meldung anbietet.
+            if !leitstand.appsZuerst { meldungen.meldeStau(wartende, auf: kerne, vorn: leitstand.vielrechner.first) }
         }
         leitstand.beiFertig = { [meldungen] in meldungen.melde($0) }
         leitstand.holeErlaubnis = { [meldungen] in await meldungen.holeErlaubnis() }
@@ -89,7 +89,7 @@ final class Betrieb: NSObject, NSApplicationDelegate {
             leitstand.zeige(gruppe)
             zeige()
         }
-        meldungen.beiPlatzwunsch = { [leitstand] in leitstand.machePlatz() }
+        meldungen.beiPlatzwunsch = { [leitstand] in leitstand.appsZuerst = true }
         meldungen.beiUpdate = { [weak self] in self?.zeigeUpdate() }
         aktualisierung.beiNeuer = { [meldungen] in meldungen.melde($0) }
         Task { await leitstand.betreibe() }

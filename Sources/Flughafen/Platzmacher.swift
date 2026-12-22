@@ -1,8 +1,8 @@
 /// Hält die schnellen Kerne für Apps und macOS frei: Was im Hintergrund rechnet, stellt sich hinten an, auch was später dazukommt.
 public struct Platzmacher: Sendable {
     public private(set) var istAn = false
-    /// Anteil der schnellen Kerne, der gerade frei ist.
-    public private(set) var frei = 0.0
+    /// Wie viele Programme gerade deswegen hinten stehen. Was ein geschicktes startet, zählt mit.
+    public private(set) var machenPlatz = 0
     private var geschickte: Set<Posten.ID> = []
     private var ausnahmen: Set<Posten.ID> = []
 
@@ -24,15 +24,11 @@ public struct Platzmacher: Sendable {
     }
 
     /// - Returns: Wer jetzt nach hinten soll.
-    public mutating func merke(_ stand: Stand, nach sekunden: Double) -> [Posten] {
+    public mutating func merke(_ stand: Stand) -> [Posten] {
         guard istAn else { return [] }
-        let schnelle = stand.auslastung.dropFirst(stand.sparkerne)
-        if !schnelle.isEmpty {
-            let neu = 1 - schnelle.reduce(0, +) / Double(schnelle.count)
-            frei += (neu - frei) * gewicht(0.15, nach: sekunden)
-        }
         let naechste = stand.posten.filter { $0.machtPlatz && !$0.stehtHinten && !ausnahmen.contains($0.id) }
         geschickte.formUnion(naechste.map(\.id))
+        machenPlatz = stand.posten.count { geschickte.contains($0.id) || !geschickte.isDisjoint(with: $0.anordnungen) }
         return naechste
     }
 }
