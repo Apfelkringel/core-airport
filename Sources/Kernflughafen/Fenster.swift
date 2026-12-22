@@ -3,6 +3,7 @@ import SwiftUI
 
 struct Fenster: View {
     let leitstand: Leitstand
+    let aktualisierung: Aktualisierung
     @Environment(\.accessibilityReduceMotion) private var wenigerBewegung
 
     private var istGefragt: Binding<Bool> { Binding { !leitstand.frage.isEmpty } set: { if !$0 { leitstand.frage = [] } } }
@@ -23,7 +24,7 @@ struct Fenster: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            Tafel(leitstand: leitstand)
+            Tafel(leitstand: leitstand, aktualisierung: aktualisierung)
             HStack(spacing: 0) {
                 Halle(leitstand: leitstand)
                 if leitstand.spalteOffen { Spalte(leitstand: leitstand).transition(.move(edge: .trailing)) }
@@ -41,6 +42,7 @@ struct Fenster: View {
 
 private struct Tafel: View {
     let leitstand: Leitstand
+    let aktualisierung: Aktualisierung
     private var anzeige: Leitstand.Anzeige { leitstand.anzeige }
     private var stand: Stand? { leitstand.stand }
 
@@ -55,6 +57,7 @@ private struct Tafel: View {
                 wert(wort(de: "Kerne beschäftigt", en: "cores busy"), "\(stand.auslastung.reduce(0, +).alsZahl)" + wort(de: " von ", en: " of ") + "\(stand.auslastung.count)")
                 wert(wort(de: "auf Platte ausgelagert", en: "swapped to disk"), "\(stand.ausgelagertGB.alsZahl) GB")
             }
+            Updateknopf(aktualisierung: aktualisierung)
             let umklappen = leitstand.spalteOffen ? wort(de: "Liste einklappen", en: "Hide list") : wort(de: "Liste ausklappen", en: "Show list")
             Button(umklappen, systemImage: "sidebar.right") { leitstand.spalteOffen.toggle() }
                 .labelStyle(.iconOnly).buttonStyle(.plain).font(.system(size: 17)).foregroundStyle(Color.nebensache)

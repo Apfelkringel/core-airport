@@ -1,4 +1,5 @@
 import CoreGraphics
+import CryptoKit
 import Darwin
 import Foundation
 import QuartzCore
@@ -489,4 +490,62 @@ func ordnerSagtWoranGearbeitetWird(pfad: String, vorhaben: String?, auftrag: Str
     await Messung().raeumeAuf()
     #expect(Ausweis.gebremste().isDisjoint(with: auftrag.eigene.union(kinder)), "Nach einem Absturz löst der nächste Start alle Bremsen")
     #expect(Ausweis.gebremste().isSuperset(of: [fremdGebremster, spaeter]))
+}
+
+private func antwort(_ marke: String, pruefsumme: String?, text: String = "", paket: URL = URL(string: "https://example.org/a.zip")!) throws -> Data {
+    let anhaenge = ["Core-Airport.zip", "Kernflughafen.zip"].map { ["name": $0, "digest": pruefsumme.map { "sha256:" + $0 }, "browser_download_url": paket.absoluteString] }
+    return try JSONSerialization.data(withJSONObject: ["tag_name": marke, "body": text, "html_url": "https://example.org", "assets": anhaenge.map { $0.mapValues { $0 ?? NSNull() as Any } }] as [String: Any])
+}
+
+@Test func updateErkenntNeuereFassung() throws {
+    let null = String(repeating: "0", count: 64)
+    let versionen = ["3.0", "3.0.1", "3.1", "3.9", "v3.10", "10.0"].compactMap(Version.init)
+    #expect(versionen.count == 6 && versionen == versionen.sorted())
+    #expect(Version("3.1") == Version("v3.1.0"))
+    #expect(["", "3", "3.x", "3.1-beta", "3.1.2.3"].allSatisfy { Version($0) == nil })
+
+    let daten = try antwort("v3.1", pruefsumme: null, text: "- New\r\n- Fast\r\n\r\n## Deutsch\r\n\r\n- Neu\r\n- Schnell\r\n")
+    #expect(try Veroeffentlichung(github: daten, sprache: .deutsch).neuigkeiten == ["Neu", "Schnell"])
+    #expect(try Veroeffentlichung(github: daten, sprache: .englisch).neuigkeiten == ["New", "Fast"])
+    #expect(throws: Veroeffentlichung.Unlesbar.self, "Ohne Prüfsumme wird nichts angeboten") { try Veroeffentlichung(github: antwort("v3.1", pruefsumme: nil)) }
+}
+
+@Test func updateErsetztNurDurchGepruefteApp() async throws {
+    let ordner = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: ordner) }
+    func rufe(_ befehl: String, _ worte: String...) throws {
+        let prozess = try Process.run(URL(filePath: befehl), arguments: worte)
+        prozess.waitUntilExit()
+        try #require(prozess.terminationStatus == 0)
+    }
+    func app(_ name: String, _ version: String, kennung: String = "local.updateprobe", verfaelscht: Bool = false) throws -> URL {
+        let app = ordner.appending(path: "\(name)/Probe.app"), inhalt = app.appending(path: "Contents")
+        try FileManager.default.createDirectory(at: inhalt.appending(path: "MacOS"), withIntermediateDirectories: true)
+        try FileManager.default.copyItem(atPath: "/usr/bin/true", toPath: inhalt.appending(path: "MacOS/Probe").path)
+        let angaben = ["CFBundleIdentifier": kennung, "CFBundleExecutable": "Probe", "CFBundleShortVersionString": version, "CFBundlePackageType": "APPL"]
+        try (angaben as NSDictionary).write(to: inhalt.appending(path: "Info.plist"))
+        try rufe("/usr/bin/codesign", "--force", "-s", "-", app.path)
+        if verfaelscht { try ((angaben.merging(["x": "y"]) { $1 }) as NSDictionary).write(to: inhalt.appending(path: "Info.plist")) }
+        return app
+    }
+    func paket(_ app: URL) throws -> (URL, String) {
+        let zip = app.deletingPathExtension().appendingPathExtension("zip")
+        try rufe("/usr/bin/ditto", "-c", "-k", "--keepParent", app.path, zip.path)
+        return (zip, SHA256.hash(data: try Data(contentsOf: zip)).map { String(format: "%02x", $0) }.joined())
+    }
+    let alte = try app("alt", "3.0")
+    func version() -> String? { NSDictionary(contentsOf: alte.appending(path: "Contents/Info.plist"))?["CFBundleShortVersionString"] as? String }
+    func versuche(_ zip: URL, _ summe: String) async throws {
+        try await Einbau.ersetze(alte, durch: Veroeffentlichung(github: antwort("v3.1", pruefsumme: summe, paket: zip))) { _ in }
+    }
+    let (gut, summe) = try paket(app("neu", "3.1"))
+    await #expect(throws: Einbau.Fehler.self, "Falsche Prüfsumme") { try await versuche(gut, String(repeating: "0", count: 64)) }
+    for schlechte in try [app("fremd", "3.1", kennung: "local.andere"), app("andereVersion", "2.0"), app("verfaelscht", "3.1", verfaelscht: true)] {
+        let (zip, summe) = try paket(schlechte)
+        await #expect(throws: Einbau.Fehler.self, "\(schlechte.path)") { try await versuche(zip, summe) }
+    }
+    #expect(version() == "3.0", "Was nicht stimmt, verändert nichts")
+    try await versuche(gut, summe)
+    #expect(version() == "3.1")
+    #expect(try FileManager.default.contentsOfDirectory(atPath: alte.deletingLastPathComponent().path) == ["Probe.app"], "Es bleibt nichts liegen")
 }

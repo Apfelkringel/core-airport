@@ -25,11 +25,21 @@ The numbers are measured. Which traveller stands at which desk is staged, becaus
 - When memory runs low, the top bar names the project or app that uses the most.
 - Point at a traveller to see its program and memory. Click it to open the program in the list, with what started it and a link to the folder it runs in.
 
-The app makes no network connections.
+## Install
+
+You need a Mac with Apple silicon and macOS 15 or later.
+
+1. Download [Core-Airport.zip](https://github.com/Apfelkringel/core-airport/releases/latest/download/Core-Airport.zip) or the German [Kernflughafen.zip](https://github.com/Apfelkringel/core-airport/releases/latest/download/Kernflughafen.zip).
+2. Unpack it and move the app to your Applications folder.
+3. Open it. macOS blocks the first start because the app is not notarized by Apple. Go to System Settings > Privacy & Security and click "Open Anyway".
+
+When a new version is out, a button appears in the top bar. It shows what is new and installs the update when you click it. The app accepts a download only if its checksum matches the one on GitHub.
+
+The app asks GitHub for the latest version when it starts and every six hours. That is its only network connection, and it sends nothing about your Mac or your programs. You can turn it off with "Check for Updates Automatically" in the app menu.
 
 ## Build
 
-You need a Mac with Apple silicon, macOS 15 or later, and Apple's Command Line Tools.
+You also need Apple's Command Line Tools.
 
 ```sh
 git clone https://github.com/Apfelkringel/core-airport.git
@@ -43,6 +53,7 @@ This puts two apps into `~/Applications`: Core Airport (English) and Kernflughaf
 | --- | --- | --- |
 | `Modelle/rendern.sh [part]` | renders travellers, hall and planes again | Blender |
 | `Film/drehen.sh` | makes the video with sound in `Video/` | ffmpeg, Rattle |
+| `veroeffentlichen.sh` | puts the version in `VERSION` on GitHub as a release | gh |
 | `Kernflughafen --stand` | prints the current measurement as text | |
 
 ## Code

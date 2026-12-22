@@ -1,7 +1,10 @@
 #!/bin/zsh
-# Baut Kernflughafen.app und die englische Fassung Core Airport.app und legt beide in ~/Applications ab.
+# Baut Kernflughafen.app und die englische Fassung Core Airport.app. Ohne Angabe eines Ordners landen beide in ~/Applications.
 set -euo pipefail
+ziel=${1:-$HOME/Applications}
+ziel=${ziel:A}
 cd "${0:A:h}"
+version=${VERSION:-$(<VERSION)}
 bau=$(mktemp -d)
 trap 'rm -rf "$bau"' EXIT
 Laufwege/bauen.sh
@@ -16,8 +19,13 @@ iconutil -c icns "$bau/icon.iconset" -o "$bau/icon.icns"
 
 baue() { # Name, Kennung, Sprache
   local app="$bau/$1.app"
-  mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources" "$app/Contents/Frameworks" ~/Applications
+  mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources" "$app/Contents/Frameworks" "$ziel"
   cp "$programm" "$app/Contents/MacOS/"
+  # Angaben zur Fehlersuche und diese Suchwege verraten nur Ordner des Rechners, der baut.
+  strip -S -x "$app/Contents/MacOS/Kernflughafen"
+  otool -l "$programm" | awk '$1 == "path" && $2 ~ "^/" && $2 !~ "^/usr/lib/" {print $2}' | while read -r weg; do
+    install_name_tool -delete_rpath "$weg" "$app/Contents/MacOS/Kernflughafen" 2>/dev/null
+  done
   cp Laufwege/liblaufwege.dylib "$app/Contents/Frameworks/"
   cp Sources/Kernflughafen/Logos/*.svg Sources/Kernflughafen/Bilder/* "$bau/icon.icns" "$app/Contents/Resources/"
   cat > "$app/Contents/Info.plist" <<PLIST
@@ -30,15 +38,16 @@ baue() { # Name, Kennung, Sprache
 <key>CFBundleExecutable</key><string>Kernflughafen</string>
 <key>CFBundleIconFile</key><string>icon</string>
 <key>CFBundlePackageType</key><string>APPL</string>
-<key>CFBundleShortVersionString</key><string>3.0</string>
+<key>CFBundleShortVersionString</key><string>$version</string>
+<key>CFBundleVersion</key><string>$version</string>
 <key>LSMinimumSystemVersion</key><string>15.0</string>
 <key>NSHighResolutionCapable</key><true/>
 </dict></plist>
 PLIST
   codesign --force -s - "$app"
-  rm -rf ~/Applications/"$1.app"
-  ditto "$app" ~/Applications/"$1.app"
-  echo "Fertig: ~/Applications/$1.app"
+  rm -rf "$ziel/$1.app"
+  ditto "$app" "$ziel/$1.app"
+  echo "Fertig: $ziel/$1.app"
 }
 baue "Kernflughafen" local.kernflughafen de
 baue "Core Airport" local.coreairport en

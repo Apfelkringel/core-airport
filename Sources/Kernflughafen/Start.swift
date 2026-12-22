@@ -30,7 +30,7 @@ struct KernflughafenApp: App {
         attributes: [.font: NSFont.systemFont(ofSize: 11), .foregroundColor: NSColor.labelColor])
 
     var body: some Scene {
-        Window(wort(de: "Kernflughafen", en: "Core Airport"), id: "halle") { Fenster(leitstand: betrieb.leitstand).modifier(MerktOeffner(betrieb: betrieb)) }
+        Window(wort(de: "Kernflughafen", en: "Core Airport"), id: "halle") { Fenster(leitstand: betrieb.leitstand, aktualisierung: betrieb.aktualisierung).modifier(MerktOeffner(betrieb: betrieb)) }
             .defaultSize(width: 1480, height: 890)
             // Sonst startet die App ohne Fenster, wenn es beim Beenden zu war.
             .defaultLaunchBehavior(.presented)
@@ -38,13 +38,26 @@ struct KernflughafenApp: App {
             .commands {
                 CommandGroup(replacing: .appInfo) {
                     Button(wort(de: "Über Kernflughafen", en: "About Core Airport")) { NSApplication.shared.orderFrontStandardAboutPanel(options: [.credits: Self.herkunft]) }
+                    Updatesuche(betrieb: betrieb)
                 }
                 CommandGroup(before: .toolbar) {
                     Toggle(wort(de: "In der Menüleiste zeigen", en: "Show in Menu Bar"), isOn: $inMenueleiste)
                     Staumelder(meldungen: betrieb.meldungen)
                 }
             }
-        MenuBarExtra(isInserted: $inMenueleiste) { Menueleiste(leitstand: betrieb.leitstand, meldungen: betrieb.meldungen) } label: { Menueschild(leitstand: betrieb.leitstand) }
+        MenuBarExtra(isInserted: $inMenueleiste) { Menueleiste(leitstand: betrieb.leitstand, meldungen: betrieb.meldungen, aktualisierung: betrieb.aktualisierung) } label: { Menueschild(leitstand: betrieb.leitstand) }
+    }
+}
+
+private struct Updatesuche: View {
+    let betrieb: Betrieb
+
+    var body: some View {
+        @Bindable var aktualisierung = betrieb.aktualisierung
+        Button(wort(de: "Nach Updates suchen …", en: "Check for Updates…")) {
+            Task { if await aktualisierung.sucheAufWunsch() { betrieb.zeigeUpdate() } }
+        }
+        Toggle(wort(de: "Automatisch nach Updates suchen", en: "Check for Updates Automatically"), isOn: $aktualisierung.suchtSelbst)
     }
 }
 
@@ -60,6 +73,7 @@ private struct MerktOeffner: ViewModifier {
 final class Betrieb: NSObject, NSApplicationDelegate {
     let leitstand = Leitstand()
     let meldungen = Meldungen()
+    let aktualisierung = Aktualisierung()
     fileprivate var oeffne: OpenWindowAction?
 
     func applicationDidFinishLaunching(_: Notification) {
@@ -74,10 +88,22 @@ final class Betrieb: NSObject, NSApplicationDelegate {
             guard let self else { return }
             if hinten { return leitstand.stelle(leitstand.posten(gruppe), hinten: true) }
             leitstand.zeige(gruppe)
-            oeffne?(id: "halle")
-            NSApplication.shared.activate()
+            zeige()
         }
+        meldungen.beiUpdate = { [weak self] in self?.zeigeUpdate() }
+        aktualisierung.beiNeuer = { [meldungen] in meldungen.melde($0) }
         Task { await leitstand.betreibe() }
+        Task { await aktualisierung.betreibe() }
+    }
+
+    private func zeige() {
+        oeffne?(id: "halle")
+        NSApplication.shared.activate()
+    }
+
+    func zeigeUpdate() {
+        zeige()
+        aktualisierung.istOffen = true
     }
 
     /// In der Menüleiste geht es weiter.

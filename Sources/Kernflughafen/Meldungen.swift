@@ -7,8 +7,9 @@ import UserNotifications
 final class Meldungen: NSObject, UNUserNotificationCenterDelegate {
     private(set) var meldetStau = UserDefaults.standard.bool(forKey: "meldetStau")
     @ObservationIgnored var beiAntwort: @MainActor (_ gruppe: Gruppe, _ hinten: Bool) -> Void = { _, _ in }
+    @ObservationIgnored var beiUpdate: @MainActor () -> Void = {}
 
-    nonisolated private static let nachHinten = "nachHinten", mitKnopf = "mitKnopf", gruppe = "gruppe", stau = "stau"
+    nonisolated private static let nachHinten = "nachHinten", mitKnopf = "mitKnopf", gruppe = "gruppe", stau = "stau", update = "update"
 
     func richteEin() {
         let zentrale = UNUserNotificationCenter.current()
@@ -57,12 +58,21 @@ final class Meldungen: NSObject, UNUserNotificationCenterDelegate {
         UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: UUID().uuidString, content: inhalt, trigger: nil))
     }
 
+    /// Ohne erteilte Erlaubnis bleibt es beim Knopf im Fenster. Wegen eines Updates fragt die App nicht danach.
+    func melde(_ neue: Veroeffentlichung) {
+        let inhalt = UNMutableNotificationContent()
+        inhalt.title = wort(de: "Kernflughafen \(neue.version.description) ist da", en: "Core Airport \(neue.version.description) is here")
+        inhalt.body = neue.neuigkeiten.first ?? ""
+        UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: Self.update, content: inhalt, trigger: nil))
+    }
+
     /// Den Stau sieht man im offenen Fenster ohnehin. Dass etwas fertig ist, nicht unbedingt.
     nonisolated func userNotificationCenter(_: UNUserNotificationCenter, willPresent meldung: UNNotification) async -> UNNotificationPresentationOptions {
         meldung.request.identifier == Self.stau ? [] : [.banner]
     }
 
     nonisolated func userNotificationCenter(_: UNUserNotificationCenter, didReceive antwort: UNNotificationResponse) async {
+        if antwort.notification.request.identifier == Self.update { return await beiUpdate() }
         guard let daten = antwort.notification.request.content.userInfo[Self.gruppe] as? Data, let gruppe = try? JSONDecoder().decode(Gruppe.self, from: daten) else { return }
         let hinten = antwort.actionIdentifier == Self.nachHinten
         await MainActor.run { beiAntwort(gruppe, hinten) }

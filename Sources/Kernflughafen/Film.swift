@@ -209,7 +209,7 @@ final class Film {
         defer { leitstand.spalteOffen = gemerkt }
         NSApplication.shared.setActivationPolicy(.prohibited)
         fenster.appearance = NSAppearance(named: .aqua)
-        fenster.contentView = NSHostingView(rootView: Fenster(leitstand: leitstand).frame(width: Self.flaeche.width, height: Self.flaeche.height)
+        fenster.contentView = NSHostingView(rootView: Fenster(leitstand: leitstand, aktualisierung: Aktualisierung()).frame(width: Self.flaeche.width, height: Self.flaeche.height)
             // SwiftUI bewegt nach der echten Uhr, der Film hat seine eigene.
             .transaction { $0.disablesAnimations = true })
         leitstand.spalteOffen = false

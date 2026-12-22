@@ -14,9 +14,17 @@ struct Menueschild: View {
 struct Menueleiste: View {
     let leitstand: Leitstand
     let meldungen: Meldungen
+    @Bindable var aktualisierung: Aktualisierung
     @Environment(\.openWindow) private var oeffne
 
     var body: some View {
+        if let neue = aktualisierung.neue {
+            Button(wort(de: "Update auf \(neue.version.description) …", en: "Update to \(neue.version.description)…")) {
+                zeige()
+                aktualisierung.istOffen = true
+            }
+            Divider()
+        }
         if let stand = leitstand.stand {
             Text(wort(de: "\(leitstand.anzeige.wollenRechnen) wollen auf \(stand.auslastung.count) Kerne", en: "\(leitstand.anzeige.wollenRechnen) want one of \(stand.auslastung.count) cores"))
             ForEach(leitstand.vielrechner.compactMap { bahn in bahn.gruppe.map { (gruppe: $0, kerne: bahn.verbrauch.alsKerne) } }, id: \.gruppe) { eintrag in
