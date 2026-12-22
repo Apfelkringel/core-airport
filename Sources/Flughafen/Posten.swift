@@ -57,7 +57,7 @@ public enum Mass: CaseIterable, Sendable {
     }
 
     /// So genau, wie die Zahl in der Liste steht. Was gleich aussieht, gilt als gleich viel und behält seinen Platz.
-    fileprivate func gerundet(_ posten: Posten) -> Double {
+    public func gerundet(_ posten: Posten) -> Double {
         switch self {
         case .kerne where posten.kerne >= 0.05: (posten.kerne * 10).rounded(.toNearestOrEven)
         case .kerne: posten.exemplare == 0 ? 0 : posten.wollenRechnen > 0 ? 0.2 : 0.1

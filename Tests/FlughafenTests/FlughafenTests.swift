@@ -289,6 +289,7 @@ func skripteHeissenNachDemWasSieTun(befehl: String, name: String, skript: String
         let jetzt = programme.filter { _ in Bool.random(using: &zufall) }.map { posten(.rest, $0, wollenRechnen: Int.random(in: 0...2, using: &zufall), kerne: Double.random(in: 0...3, using: &zufall)) }
         liste.uebernimm(stand(jetzt), neuBeginnen: messung == 0, haeltStill: false)
         let zeilen = liste.liste(nach: .kerne)
+        #expect(zip(zeilen, zeilen.dropFirst()).allSatisfy { Mass.kerne.gerundet($0) >= Mass.kerne.gerundet($1) }, "Kein Balken ist länger als der darüber")
         #expect(zip(zeilen, zeilen.dropFirst()).allSatisfy { ($0.kerne * 10).rounded() >= ($1.kerne * 10).rounded() })
         if vorher != zeilen.map({ "\($0.id.programm.name) \($0.kerne)" }) { umstellungen += 1 }
     }

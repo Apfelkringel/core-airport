@@ -107,7 +107,8 @@ final class Leitstand {
         gewaehlt == nil || gruppe == gewaehlt || (gewaehlt == .rest && simulation.bahn(gruppe) == simulation.bahn(.rest))
     }
     var geister: [Posten] { rangliste.liste(nach: .speicher) { $0 == .geister }.filter { !$0.eigene.isEmpty } }
-    func wert(_ posten: Posten) -> Double { posten[keyPath: mass.feld] }
+    /// Gleiche Zahl, gleicher Balken. Sonst sähe die sortierte Liste unsortiert aus.
+    func wert(_ posten: Posten) -> Double { mass.gerundet(posten) }
 
     func stelle(_ posten: [Posten], hinten: Bool) {
         if hinten {
