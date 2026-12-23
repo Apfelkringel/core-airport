@@ -18,6 +18,10 @@ public enum Hallenplan {
     static let durchgangsbreite = Double(masse.durchgang)
     public static let bahnabstand = Double(masse.bahnabstand)
     public static let schraege = 0.2
+    /// Die Halle ist von schräg oben zu sehen (35°). In die Tiefe ist auf dem Bild alles kürzer als am Boden.
+    public static let stauchung = 0.574
+
+    static func abstand(_ a: CGPoint, _ b: CGPoint) -> Double { hypot(a.x - b.x, (a.y - b.y) / stauchung) }
 
     private static let schalterlinie = 244.0
     private static let haltelinie = 294.0
@@ -33,6 +37,11 @@ public enum Hallenplan {
         guard ort.y > bahnBeginn - 40 else { return nil }
         let quer = ort.x - punkt(0, quer: -12, tief: max(0, ort.y - bahnBeginn)).x
         return quer >= 0 && quer < Double(bahnen) * bahnabstand ? Int(quer / bahnabstand) : nil
+    }
+
+    static func istZwischenBaendern(_ ort: CGPoint) -> Bool {
+        let tief = ort.y - bahnBeginn, quer = ort.x - punkt(0, quer: 0, tief: tief).x
+        return (0...Double(reihen) * reihentiefe).contains(tief) && quer >= 0 && quer.truncatingRemainder(dividingBy: bahnabstand) <= bahnbreite
     }
 
     public static func schalter(_ nummer: Int, von anzahl: Int) -> CGPoint {
@@ -56,7 +65,12 @@ public enum Hallenplan {
 
     static func stelle(_ platz: Int, in bahn: Int) -> Double { bahnwege[bahn].laengen[plaetze - platz] }
 
-    static func zumSchalter(_ schalter: CGPoint) -> [CGPoint] { [CGPoint(x: schalter.x, y: haltelinie), schalter] }
+    /// Erst quer hinter allen vorbei, die vor anderen Schaltern warten, dann gerade hoch.
+    static func zumSchalter(_ schalter: CGPoint) -> [CGPoint] { [CGPoint(x: schalter.x, y: haltelinie + 34), CGPoint(x: schalter.x, y: haltelinie), schalter] }
+
+    static func haltepunkt(_ weg: Strecke) -> Double { weg.laengen[weg.laengen.count - 2] }
+    /// Wie weit ein Aufgerufener noch zwischen den Bändern geht. Negativ, sobald er draußen ist.
+    static func bisHinaus(_ person: Person) -> Double { person.strecke.laengen[person.strecke.laengen.count - 4] - person.stelle }
 
     static func zurueck(_ nummer: Int, von anzahl: Int, zu bahn: Int) -> Strecke {
         let schalter = schalter(nummer, von: anzahl)
@@ -73,6 +87,12 @@ public enum Hallenplan {
     }
 
     static let einfaedeln = Double(laufweg_vorruecken(UInt32(plaetze - 1)).von.tief - laufweg_zurueck(1).nach.tief) * hypot(1, schraege)
+    /// So weit vor dem Eingang wartet, wer zurückkommt: noch im Gang, damit dahinter jeder vorbeikann.
+    static let wartepunkt = 70.0
+    /// So viele warten im Gang, ohne dass sich die Reihe bis vor die Schalter staut.
+    static let platzImGang = 10
+    /// Hier biegt ein Rückkehrer in den Gang neben seiner Bahn ein. Dort begegnet ihm niemand mehr.
+    static func amGang(_ weg: Strecke) -> Double { weg.laengen[3] }
     private static func eingang(_ bahn: Int) -> CGPoint { punkt(bahn, laufweg_zurueck(1).nach) }
 
     static func durchsTor(_ nummer: Int, von anzahl: Int) -> Strecke {

@@ -56,6 +56,8 @@ struct Verlaufsbild: View {
         return Button(name) { leitstand.zeigtTag = tag }
             .buttonStyle(.plain).fixedSize()
             .foregroundStyle(istAn ? .white : Color.nebensache)
+            // Unter der Kurve, sonst verdeckte die Karte, was sie erklärt.
+            .erklaert(.verlauf(tag: tag), an: CGRect(x: 0, y: 0, width: 60, height: 20 + Self.hoehe))
             .accessibilityAddTraits(istAn ? .isSelected : [])
     }
 

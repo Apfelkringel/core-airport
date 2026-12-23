@@ -44,7 +44,7 @@ enum Modelle {
     static let schalter = (0..<5).map {
         Bogen(bild: lade("schalter-\($0).png"), zelle: CGSize(width: 124, height: 132), fuss: CGPoint(x: 62, y: 124), spalten: 4, zeilen: 2)
     }
-    static let koffer = Bogen(bild: lade("koffer.png"), zelle: CGSize(width: 56, height: 54), fuss: CGPoint(x: 28, y: 36), spalten: 4, zeilen: 2)
+    static let koffer = Bogen(bild: lade("koffer.png"), zelle: CGSize(width: 48, height: 48), fuss: CGPoint(x: 24, y: 32), spalten: 4, zeilen: 4)
     static let flugzeuglichter = Spiegel.mitSchein(lade("flugzeug-licht.png"))
     static let flugzeuge = (0..<Hallenplan.bahnen).map {
         Bogen(bild: lade("flugzeug-\($0).png"), zelle: CGSize(width: 176, height: 140), fuss: CGPoint(x: 88, y: 90), spalten: 5, zeilen: 3)
@@ -78,11 +78,10 @@ enum Modelle {
     static func imBoden(_ figur: Figur) -> Bogen { menschenImBoden[figur.jacke] }
     static func reisende(_ figur: Figur) -> Bogen { figur.istGeist ? geister : menschen[figur.jacke] }
 
-    /// Eine von acht Richtungen, 0 schaut zum Schalter.
-    static func blick(nach richtung: CGVector) -> Int {
-        // Der Boden ist im Bild gestaucht, `sin 35°` rechnet die Tiefe zurück.
-        let winkel = atan2(richtung.dx, -richtung.dy / 0.574) / (2 * .pi)
-        return (Int((winkel * 8).rounded()) + 8) % 8
+    /// 0 schaut zum Schalter, dann im Uhrzeigersinn.
+    static func blick(nach richtung: CGVector, von richtungen: Int = 8) -> Int {
+        let winkel = atan2(richtung.dx, -richtung.dy / Hallenplan.stauchung) / (2 * .pi)
+        return (Int((winkel * Double(richtungen)).rounded()) + richtungen) % richtungen
     }
 
     static func schritt(_ takt: Double, blick: Int) -> Int { 1 + blick * 8 + Int(takt * 8) % 8 }

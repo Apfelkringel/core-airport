@@ -68,6 +68,23 @@ final class HallenAnsicht: NSView {
         return figuren.filter { $0.value.trifft(ziel) }.max { $0.value.zPosition < $1.value.zPosition }?.key
     }
 
+    enum Gegenstand: Hashable { case schalter(Int), schild(Int) }
+
+    func gegenstand(bei ort: CGPoint) -> Gegenstand? {
+        let alle = schalter.indices.map(Gegenstand.schalter) + bahnen.indices.map(Gegenstand.schild)
+        return alle.first { rahmen($0)?.contains(ort) ?? false }
+    }
+
+    func rahmen(_ gegenstand: Gegenstand) -> CGRect? {
+        let (ebene, teil) = switch gegenstand {
+        case .schalter(let nummer): schalter[nummer].schild
+        case .schild(let nummer): bahnen[nummer].schild
+        }
+        guard !ebene.isHidden else { return nil }
+        let rahmen = welt.convert(teil, from: ebene)
+        return CGRect(origin: ansichtspunkt(rahmen.origin), size: CGSize(width: rahmen.width * massstab, height: rahmen.height * massstab))
+    }
+
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
         takt?.invalidate()
@@ -221,7 +238,7 @@ private final class FigurEbene: CALayer {
     private let hatKoffer: Bool
     private let bogen: Modelle.Bogen
     private var blase: CALayer?
-    private var gezeigt: (ort: CGPoint, deckkraft: Double, zelle: Int)?
+    private var gezeigt: (ort: CGPoint, deckkraft: Double, zelle: Int, kofferplatz: CGVector)?
     private static let kopfhoehe = 18.0
     /// Hier zeigt eine Sprechblase auf den Kopf.
     static let blasenspitze = -kopfhoehe - Bilder.kopfGroesse.height + 9
@@ -241,7 +258,6 @@ private final class FigurEbene: CALayer {
         if hatKoffer {
             Modelle.koffer.zeige(0, auf: koffer, bei: .zero)
             koffer.setAffineTransform(CGAffineTransform(scaleX: figur.koffer, y: figur.koffer))
-            koffer.zPosition = 1
             addSublayer(koffer)
         }
         if !figur.istGeist { spiegele(figur) }
@@ -290,23 +306,24 @@ private final class FigurEbene: CALayer {
         let ort = person.ort
         let takt = person.gelaufen / 44
         let zelle = ruhig || person.schwung < 0.05 ? 0 : Modelle.schritt(takt, blick: Modelle.blick(nach: person.richtung))
-        if let gezeigt, gezeigt == (ort, deckkraft, zelle) { return }
+        let kofferplatz = hatKoffer ? person.kofferplatz : .zero
+        if let gezeigt, gezeigt == (ort, deckkraft, zelle, kofferplatz) { return }
         if zelle != gezeigt?.zelle {
             koerper.contentsRect = bogen.ausschnitt(zelle)
             spiegelkoerper.contentsRect = koerper.contentsRect
-            if hatKoffer {
-                let blick = zelle == 0 ? 0 : (zelle - 1) / 8
-                koffer.contentsRect = Modelle.koffer.ausschnitt(blick)
-                kofferImBoden.contentsRect = koffer.contentsRect
-                // Schaut die Figur nach vorn oder zur Seite weg, steht der Koffer hinter ihr.
-                koffer.zPosition = (3...6).contains(blick) ? -0.5 : 1
-            }
+        }
+        if hatKoffer, kofferplatz != gezeigt?.kofferplatz {
+            koffer.position = CGPoint(x: kofferplatz.dx, y: kofferplatz.dy)
+            koffer.zPosition = kofferplatz.dy < 0 ? -0.5 : 1
+            koffer.contentsRect = Modelle.koffer.ausschnitt(Modelle.blick(nach: CGVector(dx: -kofferplatz.dx, dy: -kofferplatz.dy), von: 16))
+            kofferImBoden.position = CGPoint(x: kofferplatz.dx, y: -kofferplatz.dy)
+            kofferImBoden.contentsRect = koffer.contentsRect
         }
         // Nur der blanke Boden spiegelt, der Teppich in den Bahnen nicht.
         let bisTeppich = max(0, min(1, (Hallenplan.bahnBeginn - ort.y) / 40))
         spiegelung.isHidden = bisTeppich == 0
         spiegelung.opacity = Modelle.spiegelung * Float(bisTeppich)
-        gezeigt = (ort, deckkraft, zelle)
+        gezeigt = (ort, deckkraft, zelle, kofferplatz)
         zPosition = ort.y
         opacity = Float(deckkraft)
         position = ort

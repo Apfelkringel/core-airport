@@ -26,6 +26,7 @@ The numbers are measured. Which traveller stands at which desk is staged, becaus
 - Scripts are listed by what they do. "Tests", "Web server" or the name of the script appears instead of "Python". From the command line the app only takes the name of the script, module or package, never other arguments.
 - "Tell me when it's done" sends a notification when a program has finished.
 - When memory runs low, the top bar names the project or app that uses the most.
+- Rest the pointer on a switch, a number, a sign or a symbol and a card explains it.
 - Point at a traveller to see its program and memory. Click it to open the program in the list, with what started it and a link to the folder it runs in.
 
 ## Install

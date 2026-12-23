@@ -6,8 +6,8 @@ public struct Flugzeug: Equatable, Sendable {
     public var kurs = 0.0
     public var neigung = 0.0
 
-    enum Phase: Sendable {
-        case amGate, unterwegs
+    enum Phase: Equatable, Sendable {
+        case amGate, fertig, unterwegs
         case startet(seit: Double), landet(seit: Double)
     }
 

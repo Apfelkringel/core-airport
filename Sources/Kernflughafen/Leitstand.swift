@@ -59,6 +59,8 @@ final class Leitstand {
     /// Kurz danach wechselt niemand den Platz, sonst trifft der Klick den Falschen. Ein Zeiger, der nur dort liegt, hält nichts auf.
     @ObservationIgnored var zeigerInListeBewegt = Date.distantPast
     @ObservationIgnored let halle = HallenAnsicht()
+    @ObservationIgnored let karten = Kartenzeiger()
+    @ObservationIgnored private var gestreifter: HallenAnsicht.Gegenstand?
     @ObservationIgnored private let messung = Messung()
     @ObservationIgnored private(set) var simulation = Simulation()
     @ObservationIgnored private(set) var gemessenUm = Date.now
@@ -106,11 +108,16 @@ final class Leitstand {
         let bahn = ort.flatMap(halle.bahn).flatMap { gruppe($0) == nil ? nil : $0 }
         halle.gestreift = bahn
         halle.genannt = ort.flatMap(figur)
+        let neuer = ort.flatMap(halle.gegenstand)
+        if let neuer { karten.betritt(neuer) } else if let gestreifter { karten.verlaesst(gestreifter) }
+        gestreifter = neuer
         (bahn == nil && halle.genannt == nil ? NSCursor.arrow : .pointingHand).set()
     }
 
+    /// Hinter den Schildern gehen Leute vorbei. Wer aufs Schild zeigt, meint das Schild.
     private func figur(bei ort: CGPoint) -> Figur? {
-        halle.figur(bei: ort).flatMap { id in simulation.personen.first { $0.id == id }?.figur }
+        guard halle.gegenstand(bei: ort) == nil else { return nil }
+        return halle.figur(bei: ort).flatMap { id in simulation.personen.first { $0.id == id }?.figur }
     }
 
     func waehle(bei ort: CGPoint) {
@@ -195,6 +202,13 @@ final class Leitstand {
         } else if platzmacher.istAn {
             lassVor(platzmacher.beende().subtracting(dauerhafte))
         }
+    }
+
+    /// Die drei häufigsten. Nach Rechenzeit wechselten sie bei jeder Messung.
+    var platzMachende: [String] {
+        let anzahl = platzmacher.machenPlatz.reduce(into: [String: Int]()) { $0[$1.programm.titel, default: 0] += 1 }
+        let namen = anzahl.sorted { ($1.value, $0.key) < ($0.value, $1.key) }.map(\.key)
+        return namen.prefix(3) + (namen.count > 3 ? [wort(de: "andere", en: "others")] : [])
     }
 
     func bleibtHinten(_ posten: Posten) -> Bool { !dauerhafte.isDisjoint(with: posten.anordnungen) }
@@ -328,7 +342,7 @@ final class Leitstand {
                 neu.speicherfresser = fresser.gruppe
                 neu.speicher = fresser.speicherGB.alsGB
             }
-            neu.machenPlatz = platzmacher.istAn ? platzmacher.machenPlatz : nil
+            neu.machenPlatz = platzmacher.istAn ? platzmacher.machenPlatz.count : nil
             neu.kerne = simulation.amMeisten.map { simulation.bahnen[$0].verbrauch.alsKerne } ?? ""
         }
         if neu != anzeige { anzeige = neu }

@@ -1,8 +1,8 @@
 /// Hält die schnellen Kerne für Apps und macOS frei: Was im Hintergrund rechnet, stellt sich hinten an, auch was später dazukommt.
 public struct Platzmacher: Sendable {
     public private(set) var istAn = false
-    /// Wie viele Programme gerade deswegen hinten stehen. Was ein geschicktes startet, zählt mit.
-    public private(set) var machenPlatz = 0
+    /// Wer gerade deswegen hinten steht. Was ein geschicktes startet, zählt mit.
+    public private(set) var machenPlatz: [Posten.ID] = []
     private var geschickte: Set<Posten.ID> = []
     private var ausnahmen: Set<Posten.ID> = []
 
@@ -28,7 +28,7 @@ public struct Platzmacher: Sendable {
         guard istAn else { return [] }
         let naechste = stand.posten.filter { $0.machtPlatz && !$0.stehtHinten && !ausnahmen.contains($0.id) }
         geschickte.formUnion(naechste.map(\.id))
-        machenPlatz = stand.posten.count { geschickte.contains($0.id) || !geschickte.isDisjoint(with: $0.anordnungen) }
+        machenPlatz = stand.posten.filter { geschickte.contains($0.id) || !geschickte.isDisjoint(with: $0.anordnungen) }.map(\.id)
         return naechste
     }
 }

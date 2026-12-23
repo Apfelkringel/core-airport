@@ -33,6 +33,7 @@ struct Fenster: View {
             .clipped()
             .opacity(leitstand.istLive ? 1 : 0.4)
         }
+        .zeigtKarten(leitstand.karten)
         .frame(minWidth: 1100, minHeight: 720)
         .confirmationDialog(frage.titel, isPresented: istGefragt, presenting: leitstand.frage) { gefragte in
             Button(frage.knopf, role: .destructive) { gefragte.forEach(leitstand.beende) }
@@ -45,8 +46,6 @@ private struct Tafel: View {
     let aktualisierung: Aktualisierung
     private var anzeige: Leitstand.Anzeige { leitstand.anzeige }
     private var stand: Stand? { leitstand.stand }
-    private static let vorranghilfe = wort(de: "Bei Stau rechnen Testbrowser, Skripte und Werkzeuge nur auf den langsamen Kernen. Deine Apps haben die schnellen für sich. Bist du 5 Minuten weg, dürfen alle wieder überall rechnen.",
-                                           en: "During a jam, test browsers, scripts and tools only use the slow cores. Your apps get the fast ones. When you are away for 5 minutes, everything may use all cores again.")
 
     var body: some View {
         HStack(spacing: 24) {
@@ -62,10 +61,12 @@ private struct Tafel: View {
                 }
                 .layoutPriority(1)
                 wert(wort(de: "wollen rechnen", en: "want a core"), "\(anzeige.wollenRechnen)")
-                    .help(wort(de: "Gemessen. Wer wann an welchem Schalter steht, ist nachgestellt.", en: "Measured. Who stands at which desk when is re-enacted."))
+                    .erklaert(.wollenRechnen(anzeige.wollenRechnen, kerne: stand.auslastung.count))
                 wert(wort(de: "Kerne beschäftigt", en: "cores busy"), "\(stand.auslastung.reduce(0, +).alsZahl)" + wort(de: " von ", en: " of ") + "\(stand.auslastung.count)",
                      platzFuer: "8,8" + wort(de: " von ", en: " of ") + "\(stand.auslastung.count)")
+                    .erklaert(.beschaeftigt(stand.auslastung.reduce(0, +).alsZahl, kerne: stand.auslastung.count, langsame: leitstand.simulation.schalter.count(where: \.istLangsam)))
                 wert(wort(de: "auf Platte ausgelagert", en: "swapped to disk"), "\(stand.ausgelagertGB.alsZahl) GB")
+                    .erklaert(.ausgelagert(stand.ausgelagertGB))
             }
             Updateknopf(aktualisierung: aktualisierung)
             let umklappen = leitstand.spalteOffen ? wort(de: "Liste einklappen", en: "Hide list") : wort(de: "Liste ausklappen", en: "Show list")
@@ -91,7 +92,7 @@ private struct Tafel: View {
         .toggleStyle(Kippschalter())
         .fixedSize()
         .frame(width: 176, alignment: .leading)
-        .help(Self.vorranghilfe)
+        .erklaert(.vorrang(leitstand))
     }
 
     private var wirkung: String {
@@ -122,6 +123,7 @@ private struct Tafel: View {
                     Text("\(kurz) (\(speicher))")
                     Text(kurz)
                 }
+                .erklaert(.geisterbrowser)
                 let laufende = geister.filter { leitstand.abschied($0) == .keiner }
                 if !laufende.isEmpty {
                     Button(wort(de: "Beenden", en: "Quit")) { leitstand.frage = laufende }.font(.system(size: 13)).environment(\.colorScheme, .dark)
@@ -186,10 +188,13 @@ private struct Halle: View {
                 if case .active(let ort) = phase { leitstand.zeige(auf: ort) } else { leitstand.zeige(auf: nil) }
             }
             .onTapGesture { leitstand.waehle(bei: $0) }
+            .karte(gegenstand.flatMap { .gegenstand($0, leitstand) }, an: gegenstand.flatMap(leitstand.halle.rahmen))
             .accessibilityElement()
             .accessibilityLabel(wort(de: "Warteschlangen vor den Kernen", en: "Queues in front of the CPU cores"))
             .accessibilityValue(alsText)
     }
+
+    private var gegenstand: HallenAnsicht.Gegenstand? { leitstand.karten.offen as? HallenAnsicht.Gegenstand }
 
     private var alsText: String {
         leitstand.bahnen.compactMap { bahn in bahn.gruppe.map { "\($0.titel): \(bahn.wollenRechnen)" } }.joined(separator: ", ")

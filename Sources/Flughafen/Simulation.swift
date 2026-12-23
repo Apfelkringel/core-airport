@@ -56,6 +56,8 @@ public struct Simulation {
     private static let vorlauf = 3.0
     private static let abschied = 1.2
     private static let glaettung = 0.3
+    /// So weit geht einer in einem Bild, und um so viel kann die Vorausschau danebenliegen.
+    private static let luft = 7.0
 
     private var belegung = Belegung()
     public private(set) var bahnen = (0..<Hallenplan.bahnen).map { _ in Bahn() }
@@ -64,6 +66,8 @@ public struct Simulation {
     private var abgaenge: [Person] = []
 
     private var zeit = 0.0
+    /// Zehnmal je Sekunde reicht. In jedem Bild wäre es die meiste Arbeit der ganzen Halle.
+    private var schautVoraus = false
     private var letzteID = 0
     private var rollbahnFreiAb = 0.0
 
@@ -157,9 +161,11 @@ public struct Simulation {
     }
 
     public mutating func weiter(um dauer: Double) {
+        schautVoraus = Int((zeit + dauer) * 10) > Int(zeit * 10)
         zeit += dauer
         for i in schalter.indices { bediene(i, dauer) }
         for i in bahnen.indices {
+            uebergib(i)
             fliege(i)
             if bahnen[i].boardingBeendet { raeume(i) } else { gleicheAn(i) }
             fuehreZurueck(i, dauer)
@@ -174,7 +180,7 @@ public struct Simulation {
         if var gast = schalter[i].gast {
             let vorbei = zeit - schalter[i].gastSeit
             if gast.ansage == nil, vorbei >= Self.bedienzeit - Self.abschied {
-                if hatGenug(gast.figur) { gast.sage(.fertig) } else if !bleibt(gast, an: i) { gast.sage(.nochmal) }
+                if hatGenug(gast.figur) || bahnen[gast.figur.bahn].rueckkehrer.count >= Hallenplan.platzImGang { gast.sage(.fertig) } else if !bleibt(gast, an: i) { gast.sage(.nochmal) }
             }
             gast.laufe(bis: .infinity, dauer)
             schalter[i].gast = gast
@@ -183,8 +189,8 @@ public struct Simulation {
             }
         }
         if var naechster = schalter[i].naechster {
-            let strecke = naechster.strecke
-            naechster.laufe(bis: schalter[i].gast == nil ? strecke.laenge : strecke.laengen[strecke.laengen.count - 2], dauer)
+            if schalter[i].gast == nil, !naechster.darfWeiter { naechster.darfWeiter = kommtDurch(naechster, bis: naechster.strecke.laenge) }
+            naechster.laufe(bis: naechster.darfWeiter ? naechster.strecke.laenge : Hallenplan.haltepunkt(naechster.strecke), dauer)
             let istDa = naechster.istAmZiel
             schalter[i].naechster = istDa ? nil : naechster
             if istDa {
@@ -204,23 +210,45 @@ public struct Simulation {
     }
 
     private mutating func rufe(zu i: Int) {
-        guard let b = naechsteBahn(fuer: i), !bahnen[b].schlange.isEmpty else { return }
-        var person = bahnen[b].schlange.removeFirst()
-        bahnen[b].amSchalter += 1
+        guard let b = naechsteBahn(fuer: i) else { return }
+        guard var person = bahnen[b].schlange.first else {
+            schalter[i].aufrufe += 1
+            return
+        }
         person.biegeAb(auf: person.strecke.ab(person.stelle, dann: Hallenplan.zumSchalter(Hallenplan.schalter(i, von: schalter.count))))
+        guard kommtDurch(person, bis: Hallenplan.haltepunkt(person.strecke)) else { return }
+        person.nimmVor(Hallenplan.haltepunkt(person.strecke))
+        schalter[i].aufrufe += 1
+        bahnen[b].schlange.removeFirst()
+        bahnen[b].amSchalter += 1
         schalter[i].naechster = person
     }
 
+    /// Geht im Kopf alle Wege weiter, bis `geher` da ist. Wer losgehen darf, muss dann unterwegs niemandem mehr ausweichen.
+    private func kommtDurch(_ geher: Person, bis ziel: Double) -> Bool {
+        guard schautVoraus else { return false }
+        var ich = geher
+        var andere = personen.filter { $0.id != ich.id && ($0.figur.bahn != ich.figur.bahn || !stehtAn($0)) }
+        let luft = min(Self.luft, Hallenplan.schalterabstand(schalter.count) / 2 - 24)
+        while ziel - ich.stelle > 0.5 {
+            ich.laufe(bis: ziel, 0.05)
+            for i in andere.indices { andere[i].laufe(bis: andere[i].ziel, 0.05) }
+            if andere.contains(where: { $0.beruehrt(ich, luft: luft) }) { return false }
+        }
+        return true
+    }
+
+    private func stehtAn(_ person: Person) -> Bool { bahnen[person.figur.bahn].schlange.contains { $0.id == person.id && $0.stelle > Hallenplan.einfaedeln } }
+
     /// Teilt die Schalter von links nach rechts nach gemessener Rechenzeit auf die Bahnen auf, damit sich Wege nicht kreuzen.
-    private mutating func naechsteBahn(fuer i: Int) -> Int? {
+    private func naechsteBahn(fuer i: Int) -> Int? {
         let anteile = zuteilung(langsam: schalter[i].istLangsam)
         let gesamt = anteile.reduce(0, +)
         guard gesamt >= 0.01 else { return nil }
-        schalter[i].aufrufe += 1
         let gleiche = schalter.indices.filter { schalter[$0].istLangsam == schalter[i].istLangsam }
         let offen = gleiche.reduce(0) { $0 + schalter[$1].auslastung }
         let links = gleiche.prefix { $0 < i }.reduce(0) { $0 + schalter[$1].auslastung }
-        var rest = (links + schalter[i].auslastung * Self.gestreut(schalter[i].aufrufe)) / offen * gesamt
+        var rest = (links + schalter[i].auslastung * Self.gestreut(schalter[i].aufrufe + 1)) / offen * gesamt
         for b in bahnen.indices where anteile[b] > 0 {
             if rest < anteile[b] { return b }
             rest -= anteile[b]
@@ -246,30 +274,38 @@ public struct Simulation {
     private mutating func verabschiede(_ gast: Person, von i: Int) {
         var gast = gast
         let b = gast.figur.bahn
-        bahnen[b].amSchalter -= 1
         if gast.ansage == .fertig {
             gast.biegeAb(auf: Hallenplan.durchsTor(i, von: schalter.count), hinaus: true)
             abgaenge.append(gast)
         } else {
             gast.biegeAb(auf: Hallenplan.zurueck(i, von: schalter.count, zu: b))
+            guard kommtDurch(gast, bis: Hallenplan.amGang(gast.strecke)), haeltAbstand(gast) else { return }
             reiheEin(gast, in: b)
         }
+        bahnen[b].amSchalter -= 1
         schalter[i].gast = nil
         let last = max(0.05, schalter[i].auslastung)
         schalter[i].freiAb = schalter[i].istAusgelastet ? zeit : zeit + min(20, Self.bedienzeit * (1 / last - 1))
     }
 
+    /// Die Nächsten stellen sich gleich an. Ihr Flugzeug darf ruhig später landen, sonst stünde die Bahn so lange leer.
+    private mutating func uebergib(_ i: Int) {
+        if bahnen[i].boardingBeendet {
+            guard bahnen[i].anzahl == 0, !abgaenge.contains(where: { $0.figur.bahn == i }) else { return }
+            bahnen[i] = Bahn(gruppe: belegung.plaetze[i], phase: bahnen[i].phase == .amGate ? .fertig : bahnen[i].phase)
+        } else if bahnen[i].gruppe == nil {
+            bahnen[i].gruppe = belegung.plaetze[i]
+        }
+    }
+
     private mutating func fliege(_ i: Int) {
-        let naechster = belegung.plaetze[i]
         switch bahnen[i].phase {
-        case .amGate where bahnen[i].gruppe == nil && naechster != nil:
-            bahnen[i].gruppe = naechster
-        case .amGate where bahnen[i].boardingBeendet && bahnen[i].anzahl == 0 && !abgaenge.contains { $0.figur.bahn == i } && rollbahnFreiAb <= zeit:
-            bahnen[i] = Bahn(gruppe: nil, phase: .startet(seit: zeit))
+        case .fertig where rollbahnFreiAb <= zeit:
+            bahnen[i].phase = .startet(seit: zeit)
             rollbahnFreiAb = zeit + Flugzeug.rollbahnZeit
         case .startet(let seit) where zeit - seit >= Flugzeug.startdauer:
             bahnen[i].phase = .unterwegs
-        case .unterwegs where naechster != nil && rollbahnFreiAb <= zeit:
+        case .unterwegs where bahnen[i].gruppe != nil && rollbahnFreiAb <= zeit:
             bahnen[i].phase = .landet(seit: zeit)
             rollbahnFreiAb = zeit + Flugzeug.ankunftsdauer(i)
         case .landet(let seit) where zeit - seit >= Flugzeug.ankunftsdauer(i):
@@ -280,7 +316,7 @@ public struct Simulation {
 
     public func flugzeug(_ i: Int) -> Flugzeug? {
         switch bahnen[i].phase {
-        case .amGate: .amGate(i)
+        case .amGate, .fertig: .amGate(i)
         case .unterwegs: nil
         case .startet(let seit): .startend(i, nach: zeit - seit)
         case .landet(let seit): .landend(i, nach: zeit - seit)
@@ -289,21 +325,38 @@ public struct Simulation {
 
     private mutating func raeume(_ i: Int) {
         bahnen[i].draussen = 0
-        guard bahnen[i].naechsterWechsel <= zeit, let letzte = bahnen[i].schlange.popLast() else { return }
-        zieheUm(letzte, von: i)
+        guard bahnen[i].naechsterWechsel <= zeit, let letzte = bahnen[i].schlange.last, zieheUm(letzte, von: i) else { return }
+        bahnen[i].schlange.removeLast()
         bahnen[i].naechsterWechsel = zeit + 0.25
     }
 
-    private mutating func zieheUm(_ person: Person, von i: Int) {
+    private mutating func zieheUm(_ person: Person, von i: Int) -> Bool {
         var person = person
-        guard bahnen[i].uebrige > 0, !bahnen[Belegung.rest].istVoll else {
-            person.biegeAb(auf: Hallenplan.bahnwege[i].zurueck(von: person.stelle), hinaus: true)
-            abgaenge.append(person)
-            return
-        }
-        bahnen[i].uebrige -= 1
+        guard bahnen[i].uebrige > 0, !bahnen[Belegung.rest].istVoll else { return gehtHinaus(person, aus: i) }
         person.zieheUm(nach: Belegung.rest, auf: Hallenplan.umzug(von: person.stelle, in: i, nach: Belegung.rest))
+        guard kommtDurch(person, bis: person.strecke.laenge) else { return false }
+        bahnen[i].uebrige -= 1
         reiheEin(person, in: Belegung.rest)
+        return true
+    }
+
+    private mutating func gehtHinaus(_ person: Person, aus i: Int) -> Bool {
+        var person = person
+        person.biegeAb(auf: Hallenplan.bahnwege[i].zurueck(von: person.stelle), hinaus: true)
+        guard kommtDurch(person, bis: person.strecke.laenge) else { return false }
+        abgaenge.append(person)
+        return true
+    }
+
+    /// Auch wer aus einer anderen Richtung kommt, reiht sich im Gang mit Abstand ein.
+    private func haeltAbstand(_ gast: Person) -> Bool {
+        var ich = gast, andere = bahnen[gast.figur.bahn].rueckkehrer
+        while ich.stelle < Hallenplan.amGang(ich.strecke) {
+            ich.laufe(bis: .infinity, 0.05)
+            for i in andere.indices { andere[i].laufe(bis: andere[i].ziel, 0.05) }
+            if andere.contains(where: { abs($0.nochZuGehen - ich.nochZuGehen) < Person.bremsweg + Hallenplan.platzbreite }) { return false }
+        }
+        return true
     }
 
     private mutating func reiheEin(_ person: Person, in b: Int) {
@@ -320,10 +373,10 @@ public struct Simulation {
             bahnen[i].draussen += max(1, unterschied / 8)
         } else if schrumpft, bahnen[i].draussen > 0 {
             bahnen[i].draussen = max(0, bahnen[i].draussen - max(1, -unterschied / 8))
-        } else if schrumpft, var letzte = bahnen[i].schlange.popLast() {
+        } else if schrumpft, var letzte = bahnen[i].schlange.last {
             letzte.sage(.pause)
-            letzte.biegeAb(auf: letzte.strecke.zurueck(von: letzte.stelle), hinaus: true)
-            abgaenge.append(letzte)
+            guard gehtHinaus(letzte, aus: i) else { return }
+            bahnen[i].schlange.removeLast()
         } else {
             return
         }
@@ -331,22 +384,20 @@ public struct Simulation {
     }
 
     private mutating func fuehreZurueck(_ i: Int, _ dauer: Double) {
-        var querende = schalter.compactMap(\.naechster).filter { $0.schwung > 0 }.map(\.ort)
-        if i != Belegung.rest { querende += bahnen[Belegung.rest].rueckkehrer.filter { $0.figur.jacke != Belegung.rest }.map(\.ort) }
+        if let erster = bahnen[i].rueckkehrer.first, !erster.darfWeiter, erster.nochZuGehen < 2 * Hallenplan.wartepunkt, darfHinein(i) {
+            bahnen[i].rueckkehrer[0].darfWeiter = kommtDurch(erster, bis: erster.strecke.laenge)
+        }
         var abstand = -Hallenplan.platzbreite
         for k in bahnen[i].rueckkehrer.indices {
             let person = bahnen[i].rueckkehrer[k]
-            let voraus = person.strecke.ort(person.stelle + 40)
-            var ziel = person.strecke.laenge - abstand - Hallenplan.platzbreite
-            if querende.contains(where: { hypot($0.x - voraus.x, $0.y - voraus.y) < 30 }) { ziel = min(ziel, person.stelle + 10) }
-            bahnen[i].rueckkehrer[k].laufe(bis: ziel, dauer)
+            let will = person.strecke.laenge - (person.darfWeiter ? 0 : Hallenplan.wartepunkt + Double(k) * Hallenplan.platzbreite)
+            bahnen[i].rueckkehrer[k].laufe(bis: min(will, person.strecke.laenge - abstand - Hallenplan.platzbreite), will: will, dauer)
             abstand = bahnen[i].rueckkehrer[k].nochZuGehen
         }
         if bahnen[i].boardingBeendet, let erster = bahnen[i].rueckkehrer.first, erster.istAmZiel {
             var amEingang = erster
             amEingang.biegeAb(auf: Hallenplan.bahnwege[i], bei: Hallenplan.einfaedeln)
-            bahnen[i].rueckkehrer.removeFirst()
-            zieheUm(amEingang, von: i)
+            if zieheUm(amEingang, von: i) { bahnen[i].rueckkehrer.removeAll { $0.id == erster.id } }
             return
         }
         guard var erster = bahnen[i].rueckkehrer.first, erster.istAmZiel, istFrei(i, ab: Hallenplan.einfaedeln) else { return }
@@ -359,22 +410,30 @@ public struct Simulation {
     private func istFrei(_ i: Int, ab stelle: Double) -> Bool {
         bahnen[i].schlange.count < Hallenplan.plaetze
             && (bahnen[i].schlange.last?.stelle ?? .infinity) >= stelle + Hallenplan.platzbreite
-            && !abgaenge.contains { $0.ansage == .pause && $0.figur.bahn == i }
+            && !abgaenge.contains { $0.ansage != .fertig && $0.figur.bahn == i }
     }
+
+    private func darfHinein(_ i: Int) -> Bool { bahnen[i].boardingBeendet || istFrei(i, ab: Hallenplan.einfaedeln) }
 
     private mutating func lassEin(_ i: Int) {
         guard bahnen[i].draussen > 0, !bahnen[i].istVoll, istFrei(i, ab: 0) else { return }
         guard (bahnen[i].rueckkehrer.first?.nochZuGehen ?? .infinity) > Hallenplan.einfaedeln else { return }
+        guard let figur = neueFigur(i) else {
+            bahnen[i].draussen -= 1
+            return
+        }
+        let neuer = Person(figur, auf: Hallenplan.bahnwege[i])
+        guard kommtDurch(neuer, bis: Hallenplan.einfaedeln + Hallenplan.platzbreite) else { return }
         bahnen[i].draussen -= 1
-        guard let figur = neueFigur(i) else { return }
-        bahnen[i].schlange.append(Person(figur, auf: Hallenplan.bahnwege[i]))
+        bahnen[i].schlange.append(neuer)
     }
 
     private mutating func rueckeAuf(_ i: Int, _ dauer: Double) {
-        var vordermann = Double.infinity
+        let weg = Hallenplan.bahnwege[i]
+        var vordermann = schalter.compactMap(\.naechster).filter { $0.figur.bahn == i }.map { weg.laenge - Hallenplan.bisHinaus($0) }.filter { $0 < weg.laenge }.min() ?? .infinity
         for platz in bahnen[i].schlange.indices {
-            let ziel = min(Hallenplan.stelle(platz, in: i), vordermann - Hallenplan.platzbreite)
-            bahnen[i].schlange[platz].laufe(bis: ziel, dauer)
+            let will = Hallenplan.stelle(platz, in: i)
+            bahnen[i].schlange[platz].laufe(bis: min(will, vordermann - Hallenplan.platzbreite), will: will, dauer)
             vordermann = bahnen[i].schlange[platz].stelle
         }
     }

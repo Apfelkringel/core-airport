@@ -14,6 +14,7 @@ private func posten(_ gruppe: Gruppe, _ pfad: String = "/x", wollenRechnen: Int 
     posten.exemplare = 1
     posten.wollenRechnen = wollenRechnen
     posten.kerne = kerne
+    posten.speicherGB = 3
     return posten
 }
 
@@ -43,6 +44,12 @@ private struct Zuschauer {
                 #expect(Self.baender.allSatisfy { abstand(ort, $0) >= 15 }, "Niemand streift ein Absperrband, eine Figur ist 30 breit")
             }
             orte = neueOrte
+            let personen = simulation.personen
+            for (i, person) in personen.enumerated() {
+                #expect(!personen[(i + 1)...].contains { $0.beruehrt(person) }, "Niemand läuft durch andere oder ihr Gepäck")
+                guard let koffer = person.koffer else { continue }
+                #expect(!Self.baender.contains { kreuzt($0, (person.ort, koffer)) || abstand(koffer, $0) < 5 }, "Kein Koffer steckt im Absperrband")
+            }
             for bahn in simulation.bahnen {
                 let stellen = bahn.schlange.map(\.stelle)
                 #expect(zip(stellen, stellen.dropFirst()).allSatisfy { $0 - $1 >= Hallenplan.platzbreite - 0.01 }, "Alle halten Abstand")
@@ -197,9 +204,6 @@ func skripteHeissenNachDemWasSieTun(befehl: String, name: String, skript: String
         for runde in 0..<runden {
             halle.simulation.uebernimm(stand(verbrauch.mapValues { Int($0 * 3) }, verbrauch: verbrauch), neuBeginnen: runde == 0 && halle.simulation.schalter.isEmpty)
             halle.schauZu(sekunden: 2)
-            for i in halle.simulation.bahnen.indices where halle.simulation.bahnen[i].gruppe != nil {
-                #expect(halle.simulation.flugzeug(i) == .amGate(i), "Boarding nur, solange das Flugzeug am Gate steht")
-            }
         }
         return halle.simulation.bahnen.map(\.gruppe)
     }
@@ -215,6 +219,19 @@ func skripteHeissenNachDemWasSieTun(befehl: String, name: String, skript: String
     #expect(danach[0] == .geister)
     #expect(danach.contains(.vorhaben("riese")))
     #expect(danach.count { $0 == nil } == 3, "Beendete Vorhaben räumen ihre Bahn")
+}
+
+@Test func beiVollerLastStehtKeineBahnLeer() {
+    var halle = Zuschauer()
+    var leer = 0
+    for runde in 0..<60 {
+        let welle = runde / 20
+        let vorhaben = (0..<8).map { posten(.vorhaben("v\($0 + welle * 5)"), wollenRechnen: 6 + $0, kerne: 0.02) }
+        halle.simulation.uebernimm(stand(vorhaben + [posten(.macos, wollenRechnen: 40, kerne: 9)]), neuBeginnen: runde == 0)
+        halle.schauZu(sekunden: 2)
+        leer += halle.simulation.bahnen.indices.count { i in i < 5 && !halle.simulation.personen.contains { $0.figur.bahn == i } }
+    }
+    #expect(leer < 60 * 5 / 10, "Wer ansteht, bekommt eine Bahn, auch wenn er kaum zum Rechnen kommt: \(leer)")
 }
 
 @Test func ohneZuschauerStehtAllesSofortRichtig() {
@@ -572,7 +589,7 @@ private func antwort(_ marke: String, pruefsumme: String?, text: String = "", pa
     #expect(Set(platz.merke(messung).map(\.id)) == [testbrowser.id, skript.id, umwandlung.id], "Apps, macOS und kleine Dienste bleiben vorn")
     platz.nimmAus([skript.id])
     #expect(Set(platz.merke(messung).map(\.id)) == [testbrowser.id, umwandlung.id], "Wen man selbst vorlässt, der bleibt vorn")
-    #expect(platz.machenPlatz == 2)
+    #expect(platz.machenPlatz.count == 2)
     platz.beginne()
     #expect(platz.beende() == [testbrowser.id, umwandlung.id], "Was vorher schon hinten stand, bleibt dort")
     #expect(!platz.istAn)

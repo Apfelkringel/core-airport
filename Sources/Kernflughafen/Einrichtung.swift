@@ -44,12 +44,14 @@ final class SchalterEbene {
     private let theke = CALayer()
     private let spiegelung = CALayer()
     private let tor = CALayer()
+    private let tafel = CALayer()
     private let prozent: Beschriftung
     private let balken = CALayer()
     private let bogen: Modelle.Bogen
     private var haltung: Modelle.Haltung?
 
     var ebenen: [CALayer] { [tor, spiegelung, theke] }
+    var schild: (ebene: CALayer, teil: CGRect) { (tafel, CGRect(x: 33, y: 45, width: 90, height: 27)) }
 
     init(nummer: Int, von anzahl: Int, istLangsam: Bool) {
         let schrumpfen = min(1, Hallenplan.schalterabstand(anzahl) / 107)
@@ -72,7 +74,6 @@ final class SchalterEbene {
         balken.frame = CGRect(x: 34, y: 99, width: 0, height: 4)
         balken.cornerRadius = 1.5
 
-        let tafel = CALayer()
         Modelle.schilder.zeige(Hallenplan.bahnen, auf: tafel, bei: CGPoint(x: 62, y: 24))
         let zahl = Beschriftung(CGRect(x: 39, y: 49, width: 24, height: 20), groesse: 15, dicke: .heavy, farbe: Farben.gelb)
         zahl.zeige("\(nummer + 1)")
@@ -239,6 +240,8 @@ final class BahnEbene {
         ueberlauf = Ueberlauf(Hallenplan.punkt(nummer, quer: (Hallenplan.durchgang(vor: Hallenplan.reihen).upperBound + Hallenplan.bahnbreite) / 2, tief: bahnende), Farben.bahnen[nummer])
         ebenen = baender + lichter + [tafel.ebene, ueberlauf.ebene]
     }
+
+    var schild: (ebene: CALayer, teil: CGRect) { (tafel.ebene, CGRect(x: 5, y: 6, width: 142, height: 68)) }
 
     func leuchte(_ staerke: Float) {
         for licht in lichter where licht.opacity != staerke { licht.opacity = staerke }

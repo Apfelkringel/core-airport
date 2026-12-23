@@ -53,19 +53,20 @@ def mensch(x, y, blick, phase, s):
     kopfschatten(rumpf)
 
 
-KOFFER = (56, 54)
-KOFFERFUSS = (28, 36)
+KOFFER = (48, 48)
+KOFFERFUSS = (24, 32)
+KOFFERRICHTUNGEN = 16
 
 
 def koffer(ziel, proben):
-    """Rollkoffer in acht Richtungen. Der Bezugspunkt ist der Mensch, der ihn zieht, nicht der Koffer."""
+    """Rollkoffer in sechzehn Richtungen, 0 wird nach hinten zum Schalter gezogen. Wo er steht, bestimmt die App."""
     neu(strahl=(0.24, 0.27, -1))
     schattenboden()
     s = {"schale": stoff("Schale", 0xD3D9E0, 0.28, metall=0.75), "rille": stoff("Rille", 0x98A2AE, 0.35, metall=0.8), "gummi": stoff("Gummi", 0x1C1F25, 0.6),
          "ecke": stoff("Ecke", 0x6E7885, 0.3, metall=0.8), "aufkleber": stoff("Aufkleber", 0xF2B632, 0.5)}
-    for d in range(RICHTUNGEN):
-        g = gruppe(d % 4 * KOFFER[0] + KOFFERFUSS[0], d // 4 * KOFFER[1] + KOFFERFUSS[1], drehung=-2 * math.pi * d / RICHTUNGEN)
-        k = gelenk((10.4, -7.6, 1.6), (0.2, 0, 0), g)
+    for d in range(KOFFERRICHTUNGEN):
+        g = gruppe(d % 4 * KOFFER[0] + KOFFERFUSS[0], d // 4 * KOFFER[1] + KOFFERFUSS[1], drehung=-2 * math.pi * d / KOFFERRICHTUNGEN)
+        k = gelenk((0, 0, 1.6), (-0.3, 0, 0), g)
         quader(s["schale"], (0, 0, 7.6), (9.6, 5.8, 13.2), k, 1.7)
         for i in range(4):
             quader(s["rille"], (-3 + i * 2, 0, 7.6), (0.55, 6.3, 11.4), k, 0.2)
@@ -75,7 +76,7 @@ def koffer(ziel, proben):
             kugel(s["gummi"], (seite * 3.6, 0, 0.3), (1.1, 1.7, 1.7), k)
             kapsel(s["ecke"], (seite * 2.2, 1.4, 13.5), (seite * 2.2, 1.4, 19.4), 0.45, k)
         kapsel(s["gummi"], (-2.4, 1.4, 19.6), (2.4, 1.4, 19.6), 0.95, k)
-    rendere(ziel / "koffer.png", 4 * KOFFER[0], 2 * KOFFER[1], 3, proben)
+    rendere(ziel / "koffer.png", 4 * KOFFER[0], 4 * KOFFER[1], 3, proben)
     saeume(ziel / "koffer.png", *KOFFER)
 
 

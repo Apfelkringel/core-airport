@@ -65,6 +65,7 @@ struct Spalte: View {
                     let alleHinten = liste.filter(\.istAngreifbar).allSatisfy(\.stehtHinten)
                     Button(alleHinten ? wort(de: "Alle vorlassen", en: "Bring all forward") : wort(de: "Alle nach hinten", en: "Send all to back")) { leitstand.stelle(liste, hinten: !alleHinten) }
                         .font(.system(size: 13))
+                        .erklaert(.platzwechsel(hinten: alleHinten, alle: true))
                 }
             }
             .font(.system(size: 14, weight: .semibold))
@@ -140,9 +141,9 @@ private struct Zeile: View, Equatable {
                     VStack(alignment: .leading, spacing: 1) {
                         HStack(spacing: 5) {
                             Text(inhalt.id.programm.titel).font(.system(size: 13, weight: .semibold))
-                            if inhalt.stehtHinten { Text(verbatim: "🐢").font(.system(size: 12)).accessibilityLabel(wort(de: "nur langsame Kerne", en: "slow cores only")) }
-                            if inhalt.hatKoffer { Text(verbatim: "🧳").font(.system(size: 12)).accessibilityLabel(wort(de: "viel Speicher", en: "lots of memory")) }
-                            if inhalt.wirdErwartet { Text(verbatim: "🔔").font(.system(size: 12)).accessibilityLabel(wort(de: "meldet sich, wenn fertig", en: "notifies when done")) }
+                            if inhalt.stehtHinten { Text(verbatim: "🐢").font(.system(size: 12)).accessibilityLabel(wort(de: "nur langsame Kerne", en: "slow cores only")).erklaert(.stehtHinten) }
+                            if inhalt.hatKoffer { Text(verbatim: "🧳").font(.system(size: 12)).accessibilityLabel(wort(de: "viel Speicher", en: "lots of memory")).erklaert(.hatKoffer) }
+                            if inhalt.wirdErwartet { Text(verbatim: "🔔").font(.system(size: 12)).accessibilityLabel(wort(de: "meldet sich, wenn fertig", en: "notifies when done")).erklaert(.wirdErwartet) }
                         }
                         if let herkunft = inhalt.herkunft { Text(herkunft).font(.system(size: 11)).foregroundStyle(.secondary).truncationMode(.middle) }
                     }
@@ -208,6 +209,7 @@ private struct Einzelheiten: View {
         if posten.istAngreifbar {
             HStack {
                 Button(posten.stehtHinten ? wort(de: "Vorlassen", en: "Bring forward") : wort(de: "Nach hinten", en: "Send to back")) { leitstand.stelle([posten], hinten: !posten.stehtHinten) }
+                    .erklaert(.platzwechsel(hinten: posten.stehtHinten, alle: false))
                 switch leitstand.abschied(posten) {
                 case .keiner: Button(wort(de: "Beenden …", en: "Quit…")) { leitstand.frage = [posten] }
                 case .laeuft: Text(wort(de: "wird beendet", en: "quitting")).font(.system(size: 12)).foregroundStyle(.secondary)

@@ -19,6 +19,7 @@ struct Belegung {
     static let macos = Hallenplan.bahnen - 2
     static let rest = Hallenplan.bahnen - 1
     private static let geister = 0
+    private static let anspruchBeimWarten = 0.1
     private static let vergabe = Array(1..<macos) + [geister]
 
     private(set) var plaetze: [Gruppe?] = Array(repeating: nil, count: macos) + [.macos, .rest]
@@ -33,7 +34,8 @@ struct Belegung {
     /// Wer noch rechnet, behält auch bei einem Neubeginn seine Bahn und damit seine Farbe.
     mutating func uebernimm(_ stand: Stand, neuBeginnen: Bool, nach sekunden: Double) {
         if neuBeginnen { bedarf = [:] }
-        let verbrauch = stand.posten.reduce(into: [Gruppe: Double]()) { $0[$1.id.gruppe, default: 0] += $1.kerne }
+        // Bei voller Last kommt mancher kaum zum Rechnen, gerade weil er ansteht. Auch der braucht eine Bahn.
+        let verbrauch = stand.posten.reduce(into: [Gruppe: Double]()) { $0[$1.id.gruppe, default: 0] += $1.kerne + Double($1.wollenRechnen) * Self.anspruchBeimWarten }
         for gruppe in Set(bedarf.keys).union(verbrauch.keys) where gruppe != .macos && gruppe != .rest && gruppe != .geister {
             let alt = bedarf[gruppe, default: 0], neu = verbrauch[gruppe, default: 0]
             let wert = neuBeginnen ? neu : alt + (neu - alt) * gewicht(0.15, nach: sekunden)
