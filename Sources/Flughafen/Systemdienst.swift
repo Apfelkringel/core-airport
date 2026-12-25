@@ -1,8 +1,39 @@
 enum Systemdienst {
-    static func name(_ datei: String) -> String {
+    static func name(_ datei: String) -> String { bekannter(datei) ?? wort(de: "\(System.name)-Dienst", en: "\(System.name) service") }
+
+    static func bekannter(_ datei: String) -> String? {
         let klein = datei.lowercased()
-        return aufgaben.first { $0.anfaenge.contains { klein.hasPrefix($0) } }?.name ?? wort(de: "macOS-Dienst", en: "macOS service")
+        return aufgaben.first { $0.anfaenge.contains { klein.hasPrefix($0) } }?.name
     }
+
+    #if os(Linux)
+    static let symbol = "emblem-system"
+
+    private static let aufgaben: [(name: String, anfaenge: [String])] = [
+        (wort(de: "Anmeldung", en: "Login"), ["gdm", "sddm", "systemd-logind", "polkit", "accounts-daemon", "login", "agetty", "systemd-userdb", "systemd-userwork", "gnome-session"]),
+        (wort(de: "Bildschirmausgabe", en: "Display output"), ["gnome-shell", "mutter", "kwin", "plasmashell", "xwayland", "xorg", "colord", "switcheroo"]),
+        (wort(de: "Protokolle", en: "Logs"), ["systemd-journal", "rsyslogd", "auditd", "sedispatch"]),
+        (wort(de: "Netzwerk", en: "Network"), ["networkmanager", "nm-", "systemd-network", "systemd-resolve", "wpa_supplicant", "iwd", "avahi", "dnsmasq", "modemmanager", "firewalld", "tailscaled", "chronyd", "systemd-timesync", "wsdd", "pasta", "slirp4netns", "aardvark-dns"]),
+        (wort(de: "Diagnose", en: "Diagnostics"), ["abrt", "systemd-coredump", "sysprof", "rasdaemon", "mcelog"]),
+        (wort(de: "Laufwerke", en: "Drives"), ["udisks", "gvfs", "fstrim", "mdadm", "btrfs", "systemd-udevd", "smartd", "fusermount"]),
+        (wort(de: "Energie und Temperatur", en: "Power and temperature"), ["upowerd", "power-profiles", "tuned", "auto-cpufreq", "thermald", "irqbalance", "systemd-oomd"]),
+        (wort(de: "Systemstart", en: "System launcher"), ["systemd", "(sd-pam)", "dbus-", "init"]),
+        (wort(de: "Ton", en: "Sound"), ["pipewire", "wireplumber", "pulseaudio", "rtkit"]),
+        ("Bluetooth", ["bluetoothd", "obexd"]),
+        (wort(de: "Drucker", en: "Printing"), ["cupsd", "cups-", "gsd-print"]),
+        (wort(de: "Dateisuche", en: "File search"), ["localsearch", "tracker-", "tinysparql", "baloo"]),
+        (wort(de: "Softwareupdate", en: "Software update"), ["packagekit", "dnf", "rpm", "fwupd", "flatpak-", "gnome-software"]),
+        (wort(de: "Schlüsselbund", en: "Keychain"), ["gnome-keyring", "gcr-", "ssh-agent", "kwalletd", "pcscd"]),
+        (wort(de: "Tastatur und Maus", en: "Keyboard and mouse"), ["ibus", "fcitx", "logid", "input-remapper", "keyd", "gsd-keyboard", "gsd-media", "gsd-wacom"]),
+        (wort(de: "Mitteilungen", en: "Notifications"), ["mako", "dunst"]),
+        (wort(de: "Kalender und Kontakte", en: "Calendar and contacts"), ["evolution-", "goa-", "gnome-shell-calendar"]),
+        (wort(de: "Ortung", en: "Location"), ["geoclue"]),
+        (wort(de: "Einstellungen", en: "Settings"), ["gsd-", "dconf", "xdg-", "at-spi", "low-memory-monitor", "uresourced"]),
+        (wort(de: "Virtuelle Maschine", en: "Virtual machine"), ["libvirtd", "virtqemud", "virtlogd", "virtlockd"]),
+        (wort(de: "Container", en: "Containers"), ["conmon", "containerd", "dockerd", "docker-proxy", "podman", "catatonit", "crun", "runc", "buildah", "netavark"]),
+    ]
+    #else
+    static let symbol = "apple.logo"
 
     private static let aufgaben: [(name: String, anfaenge: [String])] = [
         (wort(de: "Bildschirmausgabe", en: "Display output"), ["windowserver", "windowmanager", "skylight", "corebrightnessd", "iomfb", "com.apple.ambientdisplay"]),
@@ -43,4 +74,5 @@ enum Systemdienst {
         (wort(de: "Systemstart", en: "System launcher"), ["launchd", "launchservices", "runningboard", "lsd", "smd", "pkd", "containermanager", "dasd", "xpcproxy", "backgroundtaskmanagement", "usereventagent", "coreservicesd"]),
         (wort(de: "Einstellungen", en: "Settings"), ["cfprefsd", "sharedfilelist", "distnoted", "notifyd"]),
     ]
+    #endif
 }

@@ -14,17 +14,26 @@ public struct Arbeitsort: Equatable, Sendable {
     private static let quellordner: Set<String> = ["quelle", "quellen", "source", "sources"]
     private static let nichtssagend: Set<String> = ["arm64", "x86_64", "bin", "build", "dist", "release", "tmp", "temp"]
 
+    #if os(Linux)
+    private static let temporaer = "/tmp/", wurzeln = ["/home/", "/mnt/", "/media/", "/run/media/", "/srv/"]
+    /// Was Programme im Home-Ordner für sich ablegen, ist niemandes Vorhaben.
+    private static let ablagen = ["/.cache/", "/.config/", "/.local/", "/.var/"]
+    #else
+    private static let temporaer = "/private/tmp/", wurzeln = ["/Users/", "/Volumes/"]
+    private static let ablagen = ["/Library/"]
+    #endif
+
     public init?(_ pfad: String, home: String) {
         let teile = pfad.split(separator: "/").map(String.init)
         // In /tmp liegen auch Ordner mit Kennungen wie `claude-501`, die niemand selbst benannt hat.
-        if pfad.hasPrefix("/private/tmp/"), teile[2].wholeMatch(of: /[A-Za-z][A-Za-z-]*/) != nil {
-            vorhaben = teile[2]
+        if pfad.hasPrefix(Self.temporaer), let ordner = pfad.dropFirst(Self.temporaer.count).split(separator: "/").first, ordner.wholeMatch(of: /[A-Za-z][A-Za-z-]*/) != nil {
+            vorhaben = String(ordner)
             auftrag = nil
             istVermutung = true
             darueber = teile
             return
         }
-        guard !pfad.hasPrefix(home + "/Library/"), ["Users", "Volumes"].contains(teile.first) else { return nil }
+        guard Self.wurzeln.contains(where: { pfad.hasPrefix($0) }), !Self.ablagen.contains(where: { pfad.hasPrefix(home + $0) }) else { return nil }
         let imHome = pfad.hasPrefix(home + "/")
 
         if let sammel = teile.firstIndex(where: Self.istSammelordner) {

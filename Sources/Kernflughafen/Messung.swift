@@ -1,4 +1,3 @@
-import Darwin
 import Flughafen
 import Foundation
 
@@ -10,7 +9,7 @@ actor Messung {
 
     private var vorher: Zaehler?
     private var zeitbuch = Zeitbuch()
-    private var programme: [String: Programm] = [:]
+    private var rechner = Rechner()
     private var orte: [String: Arbeitsort?] = [:]
     private var vorhaben = Vorhabenliste()
     private var anordnungen: Set<Posten.ID> = []
@@ -23,29 +22,30 @@ actor Messung {
     private var verbuende: Set<UInt64> = []
     /// Nach einer Pause käme sonst der Durchschnitt über die ganze Pause heraus.
     private static let laengsterAbschnitt = 20.0
+    #if !os(Linux)
     /// Das Lesen von `ps` blockiert und soll keinen der gemeinsamen Threads belegen.
     private let warteschlange = DispatchSerialQueue(label: "local.kernflughafen.messung", qos: .userInitiated)
     nonisolated var unownedExecutor: UnownedSerialExecutor { warteschlange.asUnownedSerialExecutor() }
+    #endif
 
     func messen() -> Stand? {
-        let kinderzeiten = Ausweis.kinderzeiten()
-        guard let prozesse = Self.alleProzesse() else { return nil }
-        let ausweise = prozesse.keys.reduce(into: [Int: Ausweis]()) { $0[$1] = Ausweis(pid: $1) }
+        guard let aufnahme = rechner.nimmAuf() else { return nil }
         let jetzt = Zaehler(uhrzeit: ProcessInfo.processInfo.systemUptime, kerne: KernTakte.lesen())
-        let verbrauch = zeitbuch.verbrauch(bis: prozesse.mapValues {
-            Rechenzeit(elternPID: $0.elternPID, eigene: $0.rechenzeit, kinder: kinderzeiten[$0.pid], istBeendet: $0.istBeendet)
+        let verbrauch = zeitbuch.verbrauch(bis: aufnahme.prozesse.mapValues {
+            Rechenzeit(elternPID: $0.elternPID, eigene: $0.rechenzeit, kinder: aufnahme.kinderzeiten[$0.pid], istBeendet: $0.istBeendet)
         })
         defer { vorher = jetzt }
-        return vorher.flatMap { stand(von: $0, bis: jetzt, prozesse, ausweise, verbrauch) }
+        return vorher.flatMap { stand(von: $0, bis: jetzt, aufnahme, verbrauch) }
     }
 
-    private func stand(von alt: Zaehler, bis neu: Zaehler, _ prozesse: [Int: Prozess], _ ausweise: [Int: Ausweis], _ verbrauch: [Int: Double]) -> Stand? {
+    private func stand(von alt: Zaehler, bis neu: Zaehler, _ aufnahme: Aufnahme, _ verbrauch: [Int: Double]) -> Stand? {
         let dauer = neu.uhrzeit - alt.uhrzeit
         guard dauer > 0, dauer < Self.laengsterAbschnitt else { return nil }
+        let prozesse = aufnahme.prozesse, ausweise = aufnahme.ausweise
         let ordner = ausweise.compactMapValues(\.arbeitsordner)
         var orte = ordner.compactMapValues(arbeitsort)
         vorhaben.vereinheitliche(&orte)
-        var zuordnung = Zuordnung(prozesse, orte: orte, programme: prozesse.compactMapValues { programm($0.pid) })
+        var zuordnung = Zuordnung(prozesse, orte: orte, programme: prozesse.compactMapValues { rechner.programm($0) })
         // Wer schon wieder weg ist, hat keinen Namen mehr. Seine Zeit steht bei dem, der ihn gestartet hat.
         let ids = prozesse.compactMapValues { prozess -> Posten.ID? in
             guard let programm = zuordnung.programm(prozess) else { return nil }
@@ -62,9 +62,9 @@ actor Messung {
             if ids[prozess.elternPID] != id { eintrag.exemplare += 1 }
             if prozess.willRechnen { eintrag.wollenRechnen += 1 }
             eintrag.kerne += verbrauch[pid, default: 0] / dauer
-            eintrag.speicherGB += ausweis.flatMap { Ausweis.verbrauch($0.pid)?.speicherGB } ?? prozess.speicherGB
+            eintrag.speicherGB += ausweis?.speicherGB ?? prozess.speicherGB
             if let ausweis, ausweis.pid != getpid() {
-                let start = Date(timeIntervalSince1970: Double(ausweis.start) / 1_000_000)
+                let start = ausweis.beginn
                 if eintrag.seit.map({ start < $0 }) ?? true {
                     eintrag.seit = start
                     eintrag.ordner = ordner[pid]
@@ -78,15 +78,15 @@ actor Messung {
         let auslastung = zip(alt.kerne, neu.kerne).map { $1.auslastung(seit: $0) }
         bilanz.zaehle(posten.values, ueber: dauer, um: .now)
         if bilanzGesichert.timeIntervalSinceNow < -60 { sichereBilanz() }
-        return Stand(auslastung: auslastung, sparkerne: KernTakte.sparkerne, posten: Array(posten.values), ausgelagertGB: Self.ausgelagertGB(), speicherIstKnapp: Self.speicherIstKnapp(), heute: bilanz.kernsekunden)
+        return Stand(auslastung: auslastung, sparkerne: KernTakte.sparkerne, posten: Array(posten.values), ausgelagertGB: Rechner.ausgelagertGB(), speicherIstKnapp: Rechner.speicherIstKnapp(), heute: bilanz.kernsekunden)
     }
 
     /// Eine Shell dazwischen sagt nichts. Gesucht ist das Programm, das sie aufgerufen hat.
     private func starter(_ prozess: Prozess, _ programm: Programm, _ prozesse: [Int: Prozess], _ ids: [Int: Posten.ID]) -> Programm? {
         var pid = prozess.elternPID
         // Wiederverwendete PIDs können einen Kreis bilden, deshalb die Grenze.
-        for _ in 0..<40 where pid > 1 {
-            guard let id = ids[pid], let eltern = prozesse[pid] else { return nil }
+        for _ in 0..<40 {
+            guard let id = ids[pid], let eltern = prozesse[pid], !eltern.istUrsprung else { return nil }
             if id.programm != programm, id.programm != .befehlszeile { return id.programm }
             pid = eltern.elternPID
         }
@@ -136,10 +136,12 @@ actor Messung {
 
     /// Löst auch geerbte Bremsen. Trifft das einen Prozess mitten im Start, geht es verloren, deshalb mehrmals.
     private func loese(_ bekannte: Set<Ausweis>) {
+        var alle = bekannte
         for runde in 0..<6 {
             if runde > 0 { usleep(50_000) }
             // Gehört ein Erbe doch zu einer anderen Anordnung, stellt ihn die nächste Messung wieder nach hinten.
-            bekannte.union(erben()).forEach { $0.stelle(hinten: false) }
+            alle.formUnion(erben())
+            alle.forEach { $0.stelle(hinten: false) }
         }
     }
 
@@ -184,11 +186,16 @@ actor Messung {
 
     // Stürzt die App ab, bliebe sonst alles hinten stehen. Der nächste Start räumt damit auf.
     private static let merkzettel = "hinten", beginn = "hintenSeit", herkunft = "hintenVerbund"
+    private var gemerkt: [[String]] = []
 
     private func merkeHinten() {
-        UserDefaults.standard.set(hinten.keys.map { "\($0.pid) \($0.start)" }, forKey: Self.merkzettel)
+        let gebremste = hinten.keys.map { "\($0.pid) \($0.start)" }.sorted(), woher = verbuende.map(String.init).sorted()
+        guard gemerkt != [[String(seit)], gebremste, woher] else { return }
+        gemerkt = [[String(seit)], gebremste, woher]
+        UserDefaults.standard.set(gebremste, forKey: Self.merkzettel)
         UserDefaults.standard.set(String(seit), forKey: Self.beginn)
-        UserDefaults.standard.set(verbuende.map(String.init), forKey: Self.herkunft)
+        UserDefaults.standard.set(woher, forKey: Self.herkunft)
+        UserDefaults.standard.sichere()
     }
 
     func raeumeAuf() {
@@ -197,7 +204,7 @@ actor Messung {
             guard teile.count == 2, let pid = Int32(teile[0]), let start = UInt64(teile[1]) else { return nil }
             return Ausweis(pid: pid, start: start)
         }
-        // Ein Neustart des Macs hebt jede Bremse auf. Was danach gebremst ist, geht diese App nichts an.
+        // Ein Neustart des Rechners hebt jede Bremse auf. Was danach gebremst ist, geht diese App nichts an.
         guard !gebliebene.isEmpty, let beginn = UserDefaults.standard.string(forKey: Self.beginn).flatMap(UInt64.init), beginn > Ausweis.systemstart else { return merkeHinten() }
         seit = beginn
         verbuende = Set((UserDefaults.standard.stringArray(forKey: Self.herkunft) ?? []).compactMap(UInt64.init))
@@ -214,85 +221,16 @@ actor Messung {
         return neu
     }
 
-    private func programm(_ pid: Int) -> Programm? {
-        var puffer = [UInt8](repeating: 0, count: 4 * Int(MAXPATHLEN))
-        let laenge = proc_pidpath(pid_t(pid), &puffer, UInt32(puffer.count))
-        guard laenge > 0 else { return nil }
-        let pfad = String(decoding: puffer.prefix(Int(laenge)), as: UTF8.self)
-        if let schon = programme[pfad] { return schon }
-        if programme.count >= 1000 { programme = [:] }
-        let neu = Programm(pfad: pfad)
-        programme[pfad] = neu
-        return neu
-    }
-
-    /// `ps` darf als Systemprogramm auch fremde Prozesse lesen, diese App selbst dürfte es nicht.
-    private static func alleProzesse() -> [Int: Prozess]? {
-        let ps = Process(), rohr = Pipe()
-        ps.executableURL = URL(filePath: "/bin/ps")
-        ps.arguments = ["axo", "pid=,ppid=,stat=,time=,rss=,command="]
-        ps.environment = ["LC_ALL": "C"]
-        ps.standardOutput = rohr
-        ps.qualityOfService = .userInitiated
-        guard (try? ps.run()) != nil else { return nil }
-        let ausgabe = rohr.fileHandleForReading.readDataToEndOfFile()
-        ps.waitUntilExit()
-
-        var prozesse: [Int: Prozess] = [:]
-        for zeile in ausgabe.split(separator: UInt8(ascii: "\n")) {
-            guard let prozess = Prozess(zeile: String(decoding: zeile, as: UTF8.self)[...]),
-                  prozess.pid != Int(ps.processIdentifier) else { continue }
-            prozesse[prozess.pid] = prozess
-        }
-        return prozesse.isEmpty ? nil : prozesse
-    }
-
-    /// 1 heißt genug, 2 knapp, 4 kritisch. Danach färbt auch die Aktivitätsanzeige ihren Speicherdruck.
-    private static func speicherIstKnapp() -> Bool {
-        var stufe: Int32 = 0, groesse = MemoryLayout<Int32>.size
-        return sysctlbyname("kern.memorystatus_vm_pressure_level", &stufe, &groesse, nil, 0) == 0 && stufe >= 2
-    }
-
-    private static func ausgelagertGB() -> Double {
-        var swap = xsw_usage(), groesse = MemoryLayout<xsw_usage>.size
-        guard sysctlbyname("vm.swapusage", &swap, &groesse, nil, 0) == 0 else { return 0 }
-        return Double(swap.xsu_used) / 1_073_741_824
-    }
-}
-
-private struct KernTakte {
-    let takte: [UInt32]
-
-    /// macOS zählt die Sparkerne zuerst. Intel-Macs haben keine.
-    static let sparkerne: Int = {
-        var anzahl: Int32 = 0, groesse = MemoryLayout<Int32>.size
-        return sysctlbyname("hw.perflevel1.logicalcpu", &anzahl, &groesse, nil, 0) == 0 ? Int(anzahl) : 0
-    }()
-
-    func auslastung(seit alt: KernTakte) -> Double {
-        // `&-`, weil die Zähler überlaufen und von vorn beginnen.
-        let zuwachs = zip(takte, alt.takte).map { Double($0 &- $1) }
-        let gesamt = zuwachs.reduce(0, +)
-        return gesamt > 0 ? 1 - zuwachs[Int(CPU_STATE_IDLE)] / gesamt : 0
-    }
-
-    static func lesen() -> [KernTakte] {
-        var anzahl: natural_t = 0, info: processor_info_array_t?, laenge: mach_msg_type_number_t = 0
-        let host = mach_host_self()
-        defer { mach_port_deallocate(mach_task_self_, host) }
-        guard host_processor_info(host, PROCESSOR_CPU_LOAD_INFO, &anzahl, &info, &laenge) == KERN_SUCCESS, let info else { return [] }
-        defer {
-            let bytes = vm_size_t(Int(laenge) * MemoryLayout<integer_t>.stride)
-            vm_deallocate(mach_task_self_, vm_address_t(UInt(bitPattern: info)), bytes)
-        }
-        let jeKern = Int(CPU_STATE_MAX)
-        return (0..<Int(anzahl)).map { kern in
-            KernTakte(takte: (0..<jeKern).map { UInt32(bitPattern: info[kern * jeKern + $0]) })
-        }
-    }
 }
 
 extension UserDefaults {
     func lies<Wert: Decodable>(_ name: String) -> Wert? { data(forKey: name).flatMap { try? JSONDecoder().decode(Wert.self, from: $0) } }
     func schreibe(_ wert: some Encodable, _ name: String) { set(try? JSONEncoder().encode(wert), forKey: name) }
+
+    /// Linux schreibt Einstellungen erst auf Zuruf in die Datei. Nach einem Absturz fehlten sie sonst.
+    func sichere() {
+        #if os(Linux)
+        synchronize()
+        #endif
+    }
 }

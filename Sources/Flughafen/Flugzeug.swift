@@ -1,4 +1,7 @@
+#if canImport(CoreGraphics)
 import CoreGraphics
+#endif
+import Foundation
 
 public struct Flugzeug: Equatable, Sendable {
     public var ort: CGPoint

@@ -1,4 +1,7 @@
+#if canImport(CoreGraphics)
 import CoreGraphics
+#endif
+import Foundation
 import Laufwege
 
 /// Maße und Wege der Halle, Ursprung oben links. Oben stehen die Schalter mit den Toren dahinter, darunter die Bahnen.

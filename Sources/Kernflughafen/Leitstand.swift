@@ -1,5 +1,5 @@
-import AppKit
 import Flughafen
+import Foundation
 import Observation
 
 @MainActor @Observable
@@ -111,7 +111,7 @@ final class Leitstand {
         let neuer = ort.flatMap(halle.gegenstand)
         if let neuer { karten.betritt(neuer) } else if let gestreifter { karten.verlaesst(gestreifter) }
         gestreifter = neuer
-        (bahn == nil && halle.genannt == nil ? NSCursor.arrow : .pointingHand).set()
+        halle.zeigeHand(bahn != nil || halle.genannt != nil)
     }
 
     /// Hinter den Schildern gehen Leute vorbei. Wer aufs Schild zeigt, meint das Schild.
@@ -194,8 +194,7 @@ final class Leitstand {
 
     private func regelePlatz() {
         guard let stand, !spieltFilm else { return }
-        let ruhe = CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: CGEventType(rawValue: ~0)!)
-        if appsZuerst, Platzautomatik.machtPlatz(schon: platzmacher.istAn, istStau: stauwache.istStau, ruhe: ruhe) {
+        if appsZuerst, Platzautomatik.machtPlatz(schon: platzmacher.istAn, istStau: stauwache.istStau, ruhe: Rechner.ruhe) {
             platzmacher.beginne()
             let naechste = platzmacher.merke(stand)
             if !naechste.isEmpty { schicke(naechste) }
@@ -260,13 +259,16 @@ final class Leitstand {
     private func sichereVerlauf() {
         UserDefaults.standard.schreibe(verlauf, "verlauf")
         UserDefaults.standard.schreibe(tagesverlauf, "tagesverlauf")
+        UserDefaults.standard.sichere()
         verlaufGesichert = .now
     }
 
     func betreibe() async {
+        #if !os(Linux)
         // Sonst legt macOS die App bei verdecktem Fenster schlafen, und der Verlauf bekäme Lücken.
         let betrieb = ProcessInfo.processInfo.beginActivity(options: .userInitiatedAllowingIdleSystemSleep, reason: "Messen")
         defer { ProcessInfo.processInfo.endActivity(betrieb) }
+        #endif
         ladeVerlauf()
         await messung.beginne(mit: dauerhafte)
         async let messen: Void = miss()

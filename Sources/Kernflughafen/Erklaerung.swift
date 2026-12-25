@@ -1,5 +1,6 @@
 import Flughafen
-import SwiftUI
+import Foundation
+import Observation
 
 /// Was eine Karte beim Drüberfahren sagt. Zahlen darin sind die von eben, nicht nur Beispiele.
 struct Erklaerung: Equatable {
@@ -16,28 +17,28 @@ extension Erklaerung {
         let pause = wort(de: "Bist du 5 Minuten weg, dürfen alle wieder überall rechnen.", en: "When you are away for 5 minutes, everything may use all cores again.")
         guard leitstand.appsZuerst else {
             let hinten = leitstand.hintere.count
-            return Erklaerung(titel: titel, text: wort(de: "Für Momente, in denen der Mac hakt: Deine Apps rechnen dann auf den schnellen Kernen 🐇, Skripte und Testbrowser auf den langsamen 🐢. Beendet wird nichts.",
-                                                       en: "For when your Mac stutters: your apps get the fast cores 🐇, scripts and test browsers the slow ones 🐢. Nothing is quit."),
+            return Erklaerung(titel: titel, text: wort(de: "Für Momente, in denen der \(System.rechner) hakt: Deine Apps rechnen dann auf den schnellen Kernen 🐇, Skripte und Testbrowser auf den langsamen 🐢. Beendet wird nichts.",
+                                                       en: "For when your \(System.rechner) stutters: your apps get the fast cores 🐇, scripts and test browsers the slow ones 🐢. Nothing is quit."),
                               nebenbei: hinten == 0 ? nil : wort(de: "\(hinten) \(hinten == 1 ? "Programm hast" : "Programme hast") du in der Liste selbst nach hinten gestellt.", en: "You sent \(hinten) program\(hinten == 1 ? "" : "s") to the back in the list."))
         }
         guard let anzahl = leitstand.anzeige.machenPlatz else {
-            return Erklaerung(titel: titel, text: wort(de: "Springt an, wenn der Mac voll ist und du davor sitzt. Dann bekommen deine Apps die schnellen Kerne 🐇, Skripte und Testbrowser die langsamen 🐢. Beendet wird nichts.",
-                                                       en: "Kicks in when your Mac is full and you are using it. Then your apps get the fast cores 🐇, scripts and test browsers the slow ones 🐢. Nothing is quit."), nebenbei: nil)
+            return Erklaerung(titel: titel, text: wort(de: "Springt an, wenn der \(System.rechner) voll ist und du davor sitzt. Dann bekommen deine Apps die schnellen Kerne 🐇, Skripte und Testbrowser die langsamen 🐢. Beendet wird nichts.",
+                                                       en: "Kicks in when your \(System.rechner) is full and you are using it. Then your apps get the fast cores 🐇, scripts and test browsers the slow ones 🐢. Nothing is quit."), nebenbei: nil)
         }
         guard anzahl > 0 else {
-            return Erklaerung(titel: titel, text: wort(de: "Der Mac ist voll, aber im Hintergrund rechnet nichts, das Platz machen könnte.", en: "Your Mac is full, but nothing in the background could make room."), nebenbei: pause)
+            return Erklaerung(titel: titel, text: wort(de: "Der \(System.rechner) ist voll, aber im Hintergrund rechnet nichts, das Platz machen könnte.", en: "Your \(System.rechner) is full, but nothing in the background could make room."), nebenbei: pause)
         }
         let namen = leitstand.platzMachende.formatted(.list(type: .and, width: .narrow).locale(.anzeige))
-        return Erklaerung(titel: titel, text: wort(de: "Der Mac ist voll. Deine Apps haben die schnellen Kerne 🐇, \(anzahl) \(anzahl == 1 ? "Programm" : "Programme") im Hintergrund \(anzahl == 1 ? "rechnet" : "rechnen") solange auf den langsamen 🐢. Beendet wird nichts.",
-                                                   en: "Your Mac is full. Your apps get the fast cores 🐇, \(anzahl) background program\(anzahl == 1 ? " uses" : "s use") the slow ones 🐢 for now. Nothing is quit."),
+        return Erklaerung(titel: titel, text: wort(de: "Der \(System.rechner) ist voll. Deine Apps haben die schnellen Kerne 🐇, \(anzahl) \(anzahl == 1 ? "Programm" : "Programme") im Hintergrund \(anzahl == 1 ? "rechnet" : "rechnen") solange auf den langsamen 🐢. Beendet wird nichts.",
+                                                   en: "Your \(System.rechner) is full. Your apps get the fast cores 🐇, \(anzahl) background program\(anzahl == 1 ? " uses" : "s use") the slow ones 🐢 for now. Nothing is quit."),
                           nebenbei: wort(de: "Gerade langsamer: \(namen)", en: "Slower right now: \(namen)"))
     }
 
     static func wollenRechnen(_ anzahl: Int, kerne: Int) -> Erklaerung {
         Erklaerung(titel: wort(de: "\(anzahl) \(anzahl == 1 ? "will" : "wollen") rechnen", en: "\(anzahl) want\(anzahl == 1 ? "s" : "") a core"),
                    text: anzahl > kerne
-                       ? wort(de: "Mehr als \(kerne) zugleich schafft dein Mac nicht, so viele Kerne hat er. Die anderen \(anzahl - kerne) stehen an.", en: "Your Mac has \(kerne) cores, so only \(kerne) can run at once. The other \(anzahl - kerne) are in line.")
-                       : wort(de: "Dein Mac hat \(kerne) Kerne. Da kommt jeder gleich dran.", en: "Your Mac has \(kerne) cores, so nobody has to wait."),
+                       ? wort(de: "Mehr als \(kerne) zugleich schafft dein \(System.rechner) nicht, so viele Kerne hat er. Die anderen \(anzahl - kerne) stehen an.", en: "Your \(System.rechner) has \(kerne) cores, so only \(kerne) can run at once. The other \(anzahl - kerne) are in line.")
+                       : wort(de: "Dein \(System.rechner) hat \(kerne) Kerne. Da kommt jeder gleich dran.", en: "Your \(System.rechner) has \(kerne) cores, so nobody has to wait."),
                    nebenbei: wort(de: "Die Zahlen sind gemessen. Wer wann an welchem Schalter steht, ist nachgestellt.", en: "The numbers are measured. Who stands at which desk when is re-enacted."))
     }
 
@@ -48,11 +49,14 @@ extension Erklaerung {
     }
 
     static func ausgelagert(_ gigabyte: Double) -> Erklaerung {
-        Erklaerung(titel: wort(de: "\(gigabyte.alsZahl) GB auf Platte ausgelagert", en: "\(gigabyte.alsZahl) GB swapped to disk"),
-                   text: gigabyte < 0.05
-                       ? wort(de: "Alles passt in den Arbeitsspeicher.", en: "Everything fits in memory.")
-                       : wort(de: "Der Arbeitsspeicher hat nicht für alles gereicht. Was lange niemand gebraucht hat, liegt jetzt auf der Platte. Es zurückzuholen dauert.", en: "Memory was not enough for everything. What nobody used for a while now sits on disk. Getting it back takes time."),
-                   nebenbei: wort(de: "Wer einen Koffer 🧳 zieht, belegt viel Speicher.", en: "Whoever pulls a suitcase 🧳 uses a lot of memory."))
+        let titel = Rechner.lagertAufPlatte ? wort(de: "\(gigabyte.alsZahl) GB auf Platte ausgelagert", en: "\(gigabyte.alsZahl) GB swapped to disk")
+            : wort(de: "\(gigabyte.alsZahl) GB ausgelagert", en: "\(gigabyte.alsZahl) GB swapped out")
+        let ort = Rechner.lagertAufPlatte ? wort(de: "liegt jetzt auf der Platte", en: "now sits on disk") : wort(de: "ist jetzt zusammengepresst", en: "is now compressed")
+        return Erklaerung(titel: titel,
+                          text: gigabyte < 0.05
+                              ? wort(de: "Alles passt in den Arbeitsspeicher.", en: "Everything fits in memory.")
+                              : wort(de: "Der Arbeitsspeicher hat nicht für alles gereicht. Was lange niemand gebraucht hat, \(ort). Es zurückzuholen dauert.", en: "Memory was not enough for everything. What nobody used for a while \(ort). Getting it back takes time."),
+                          nebenbei: wort(de: "Wer einen Koffer 🧳 zieht, belegt viel Speicher.", en: "Whoever pulls a suitcase 🧳 uses a lot of memory."))
     }
 
     static func verlauf(tag: Bool) -> Erklaerung {
@@ -135,95 +139,5 @@ final class Kartenzeiger {
         warten?.cancel()
         if offen != nil { zuletztOffen = .now }
         offen = nil
-    }
-}
-
-extension View {
-    /// - Parameter ziel: Worauf die Karte zeigt, in dieser Ansicht. Ohne Angabe auf die ganze.
-    func erklaert(_ erklaerung: Erklaerung, an ziel: CGRect? = nil) -> some View { modifier(BeimDrueberfahren(erklaerung: erklaerung, ziel: ziel)) }
-
-    func karte(_ erklaerung: Erklaerung?, an ziel: CGRect? = nil) -> some View {
-        anchorPreference(key: Karte.self, value: ziel.map { .rect($0) } ?? .bounds) { anker in erklaerung.map { Karte(erklaerung: $0, ziel: anker) } }
-    }
-
-    func zeigtKarten(_ zeiger: Kartenzeiger) -> some View {
-        overlayPreferenceValue(Karte.self) { karte in
-            GeometryReader { flaeche in
-                if let karte {
-                    Kartenplatz(ziel: flaeche[karte.ziel], liegtDarueber: karte.erklaerung.liegtDarueber) {
-                        Kartenbild(erklaerung: karte.erklaerung)
-                        Rectangle().fill(Kartenbild.farbe).frame(width: 11, height: 11).rotationEffect(.degrees(45))
-                    }
-                    .transition(.opacity)
-                }
-            }
-            .animation(.easeOut(duration: 0.12), value: karte == nil)
-            .allowsHitTesting(false)
-            .accessibilityHidden(true)
-        }
-        .environment(zeiger)
-    }
-}
-
-private struct Karte: PreferenceKey {
-    let erklaerung: Erklaerung
-    let ziel: Anchor<CGRect>
-
-    static let defaultValue: Karte? = nil
-    static func reduce(value: inout Karte?, nextValue: () -> Karte?) { value = value ?? nextValue() }
-}
-
-private struct BeimDrueberfahren: ViewModifier {
-    let erklaerung: Erklaerung
-    let ziel: CGRect?
-    @Environment(Kartenzeiger.self) private var zeiger
-    @Namespace private var ich
-
-    func body(content: Content) -> some View {
-        content
-            .onHover { if $0 { zeiger.betritt(ich) } else { zeiger.verlaesst(ich) } }
-            .karte(zeiger.offen == AnyHashable(ich) ? erklaerung : nil, an: ziel)
-            .accessibilityHint(erklaerung.text)
-    }
-}
-
-private struct Kartenbild: View {
-    static let farbe = Color(red: 0.16, green: 0.19, blue: 0.26)
-    let erklaerung: Erklaerung
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 5) {
-            Text(erklaerung.titel).font(.system(size: 13, weight: .semibold)).foregroundStyle(.white)
-            Text(erklaerung.text).font(.system(size: 13)).foregroundStyle(.white.opacity(0.88))
-            if let nebenbei = erklaerung.nebenbei { Text(nebenbei).font(.system(size: 12)).foregroundStyle(Color(red: 0.7, green: 0.75, blue: 0.83)).padding(.top, 2) }
-        }
-        .lineSpacing(1.5).monospacedDigit()
-        .fixedSize(horizontal: false, vertical: true)
-        .padding(.horizontal, 13).padding(.vertical, 11)
-        .background(Self.farbe, in: .rect(cornerRadius: 10))
-        .overlay { RoundedRectangle(cornerRadius: 10).strokeBorder(.white.opacity(0.14)) }
-        .shadow(color: .black.opacity(0.35), radius: 14, y: 5)
-    }
-}
-
-/// Mittig unter dem Ziel oder darüber, aber immer ganz im Fenster. Die Spitze zeigt trotzdem auf die Mitte.
-private struct Kartenplatz: Layout {
-    let ziel: CGRect
-    let liegtDarueber: Bool
-    private static let breite = 290.0, rand = 10.0, luft = 9.0
-
-    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize { proposal.replacingUnspecifiedDimensions() }
-
-    func placeSubviews(in flaeche: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        let karte = subviews[0], spitze = subviews[1]
-        let groesse = karte.sizeThatFits(ProposedViewSize(width: Self.breite, height: nil))
-        let passtDarunter = ziel.maxY + Self.luft + groesse.height + Self.rand <= flaeche.height
-        let passtDarueber = ziel.minY - Self.luft - groesse.height >= Self.rand
-        let oben = liegtDarueber ? passtDarueber || !passtDarunter : !passtDarunter && passtDarueber
-        let x = min(max(ziel.midX - groesse.width / 2, Self.rand), flaeche.width - Self.rand - groesse.width)
-        let y = oben ? ziel.minY - Self.luft - groesse.height : ziel.maxY + Self.luft
-        karte.place(at: CGPoint(x: flaeche.minX + x, y: flaeche.minY + y), proposal: ProposedViewSize(groesse))
-        let mitte = min(max(ziel.midX, x + 18), x + groesse.width - 18)
-        spitze.place(at: CGPoint(x: flaeche.minX + mitte, y: flaeche.minY + (oben ? y + groesse.height - 1 : y + 1)), anchor: .center, proposal: .unspecified)
     }
 }

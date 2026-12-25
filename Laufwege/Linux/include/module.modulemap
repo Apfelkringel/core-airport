@@ -1,0 +1,4 @@
+module Laufwege {
+    header "../../laufwege.h"
+    export *
+}

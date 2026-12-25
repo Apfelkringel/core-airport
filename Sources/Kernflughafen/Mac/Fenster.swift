@@ -8,20 +8,6 @@ struct Fenster: View {
 
     private var istGefragt: Binding<Bool> { Binding { !leitstand.frage.isEmpty } set: { if !$0 { leitstand.frage = [] } } }
 
-    private var frage: (titel: String, knopf: String, hinweis: String) {
-        guard let posten = leitstand.frage.first else { return ("", "", "") }
-        if posten.id.gruppe == .geister, leitstand.abschied(posten) == .keiner {
-            return (wort(de: "Geisterbrowser beenden?", en: "Quit ghost browsers?"), wort(de: "Beenden", en: "Quit"),
-                    wort(de: "Ihr Test ist wohl vorbei. Steuert sie doch noch jemand, bricht das ab.", en: "Their test looks finished. If something still drives them, it will stop."))
-        }
-        let wer = [posten.id.programm.titel, posten.id.ort.map(Titel.von)].compactMap(\.self).joined(separator: " in ")
-        return leitstand.abschied(posten) == .klemmt
-            ? (wort(de: "\(wer) sofort beenden?", en: "Force quit \(wer)?"), wort(de: "Sofort beenden", en: "Force quit"),
-               wort(de: "Ungesichertes geht verloren.", en: "Unsaved work will be lost."))
-            : (wort(de: "\(wer) beenden?", en: "Quit \(wer)?"), wort(de: "Beenden", en: "Quit"),
-               wort(de: "Was darin gerade läuft, bricht ab.", en: "Whatever it is doing right now will stop."))
-    }
-
     var body: some View {
         VStack(spacing: 0) {
             Tafel(leitstand: leitstand, aktualisierung: aktualisierung)
@@ -35,9 +21,9 @@ struct Fenster: View {
         }
         .zeigtKarten(leitstand.karten)
         .frame(minWidth: 1100, minHeight: 720)
-        .confirmationDialog(frage.titel, isPresented: istGefragt, presenting: leitstand.frage) { gefragte in
-            Button(frage.knopf, role: .destructive) { gefragte.forEach(leitstand.beende) }
-        } message: { _ in Text(frage.hinweis) }
+        .confirmationDialog(leitstand.rueckfrage.titel, isPresented: istGefragt, presenting: leitstand.frage) { gefragte in
+            Button(leitstand.rueckfrage.knopf, role: .destructive) { gefragte.forEach(leitstand.beende) }
+        } message: { _ in Text(leitstand.rueckfrage.hinweis) }
     }
 }
 
@@ -86,7 +72,7 @@ private struct Tafel: View {
         Toggle(isOn: $leitstand.appsZuerst) {
             VStack(alignment: .leading, spacing: 2) {
                 Text(wort(de: "Meine Apps zuerst", en: "My apps first")).font(.system(size: 13, weight: .semibold)).foregroundStyle(.white)
-                Text(wirkung).font(.system(size: 12)).monospacedDigit().foregroundStyle(Color.nebensache)
+                Text(leitstand.wirkung).font(.system(size: 12)).monospacedDigit().foregroundStyle(Color.nebensache)
             }
         }
         .toggleStyle(Kippschalter())
@@ -95,53 +81,28 @@ private struct Tafel: View {
         .erklaert(.vorrang(leitstand))
     }
 
-    private var wirkung: String {
-        guard leitstand.appsZuerst else {
-            // Einzelne Programme kann man auch in der Liste nach hinten stellen.
-            let hinten = leitstand.hintere.count
-            return hinten == 0 ? wort(de: "alle gleich dran", en: "all take equal turns") : wort(de: "🐢 \(hinten) \(hinten == 1 ? "steht" : "stehen") hinten", en: "🐢 \(hinten) sent to back")
-        }
-        guard let anzahl = anzeige.machenPlatz else { return wort(de: "erst bei Stau", en: "only during jams") }
-        return anzahl == 0 ? wort(de: "niemand im Weg", en: "nobody in the way") : wort(de: "🐢 \(anzahl) \(anzahl == 1 ? "macht" : "machen") Platz", en: "🐢 \(anzahl) making room")
-    }
-
     @ViewBuilder private var lage: some View {
-        let geister = leitstand.geister
-        if anzeige.haengt, let alter = anzeige.alter {
-            Text(wort(de: "Keine neuen Zahlen seit \(alter.alsSpanne)", en: "No new numbers for \(alter.alsSpanne)"))
-                .foregroundStyle(Color(red: 1, green: 0.61, blue: 0.52))
-        } else if stand == nil {
-            Text(wort(de: "Messung läuft", en: "Measuring"))
-        } else if anzeige.alter != nil {
-            let uhrzeit = leitstand.gemessenUm.formatted(.dateTime.hour().minute())
-            Text(wort(de: "Stand von \(uhrzeit)", en: "As of \(uhrzeit)"))
-        } else if !geister.isEmpty {
+        switch leitstand.lage {
+        case .haengt(let text): Text(text).foregroundStyle(Color(red: 1, green: 0.61, blue: 0.52))
+        case .schlicht(let text): Text(text)
+        case .geister(let lang, let kurz, let laufende):
             HStack(spacing: 14) {
-                let anzahl = geister.reduce(0) { $0 + $1.exemplare }, speicher = geister.reduce(0) { $0 + $1.speicherGB }.alsGB
-                let kurz = wort(de: "\(anzahl) Geisterbrowser übrig", en: "\(anzahl) ghost browser\(anzahl == 1 ? "" : "s") left over")
                 ViewThatFits(in: .horizontal) {
-                    Text("\(kurz) (\(speicher))")
+                    Text(lang)
                     Text(kurz)
                 }
                 .erklaert(.geisterbrowser)
-                let laufende = geister.filter { leitstand.abschied($0) == .keiner }
                 if !laufende.isEmpty {
                     Button(wort(de: "Beenden", en: "Quit")) { leitstand.frage = laufende }.font(.system(size: 13)).environment(\.colorScheme, .dark)
                 }
             }
-        } else if let gruppe = anzeige.speicherfresser {
-            Button(wort(de: "Speicher ist knapp: \(gruppe.titel) belegt \(anzeige.speicher)", en: "Memory is low: \(gruppe.titel) uses \(anzeige.speicher)")) {
+        case .speicherKnapp(let text, let gruppe):
+            Button(text) {
                 leitstand.mass = .speicher
                 leitstand.zeige(gruppe)
             }
             .buttonStyle(.plain).foregroundStyle(Color(red: 1, green: 0.79, blue: 0.4))
-        } else if let gruppe = anzeige.amMeisten {
-            Button(wort(de: "Am meisten rechnet: \(gruppe.titel) (\(anzeige.kerne))", en: "Busiest: \(gruppe.titel) (\(anzeige.kerne))")) {
-                leitstand.zeige(gruppe)
-            }
-            .buttonStyle(.plain)
-        } else {
-            Text(wort(de: "Gerade ist nichts los", en: "Nothing going on"))
+        case .amMeisten(let text, let gruppe): Button(text) { leitstand.zeige(gruppe) }.buttonStyle(.plain)
         }
     }
 
@@ -204,16 +165,6 @@ private struct Halle: View {
         let ansicht: HallenAnsicht
         func makeNSView(context: Context) -> HallenAnsicht { ansicht }
         func updateNSView(_: HallenAnsicht, context: Context) {}
-    }
-}
-
-private extension Int {
-    var alsSpanne: String {
-        switch self {
-        case ..<120: wort(de: "\(self) Sekunden", en: "\(self) seconds")
-        case ..<7200: wort(de: "\(self / 60) Minuten", en: "\(self / 60) minutes")
-        default: wort(de: "\(self / 3600) Stunden", en: "\(self / 3600) hours")
-        }
     }
 }
 

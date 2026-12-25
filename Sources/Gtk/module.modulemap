@@ -1,0 +1,4 @@
+module Gtk [system] {
+    header "gtk.h"
+    export *
+}

@@ -1,4 +1,4 @@
-import Darwin
+import Foundation
 
 public struct Prozess: Sendable {
     public let pid: Int
@@ -8,6 +8,32 @@ public struct Prozess: Sendable {
     public let rechenzeit: Double
     public let speicherGB: Double
     let befehl: String
+
+    #if os(Linux)
+    /// Linux führt Prozesse in Gruppen und sagt damit selbst, zu welcher App einer gehört.
+    fileprivate let app: String?
+    fileprivate let istSystem: Bool
+    /// Die Sitzung selbst. Wen sie startet, den hat niemand gestartet, und wer den Elternprozess verliert, landet bei ihr.
+    public let istUrsprung: Bool
+
+    public init(pid: Int, elternPID: Int, willRechnen: Bool = false, istBeendet: Bool = false, rechenzeit: Double = 0, speicherGB: Double = 0,
+                befehl: String, app: String? = nil, istSystem: Bool = false, istUrsprung: Bool = false) {
+        self.pid = pid
+        self.elternPID = elternPID
+        self.willRechnen = willRechnen
+        self.istBeendet = istBeendet
+        self.rechenzeit = rechenzeit
+        self.speicherGB = speicherGB
+        self.befehl = befehl
+        self.app = app
+        self.istSystem = istSystem
+        self.istUrsprung = istUrsprung
+    }
+
+    private static let temporaer = "--user-data-dir=/tmp/"
+    #else
+    public var istUrsprung: Bool { pid == 1 }
+    private static let temporaer = "--user-data-dir=/var/folders/"
 
     /// Liest eine Zeile von `ps -o pid=,ppid=,stat=,time=,rss=,command=`.
     public init?(zeile: Substring) {
@@ -22,11 +48,6 @@ public struct Prozess: Sendable {
         befehl = String(felder[5])
     }
 
-    /// Ein Testprofil im Temp-Ordner ohne Elternprozess: Der Test ist weg, sein Browser noch da.
-    fileprivate var istGeist: Bool { elternPID == 1 && befehl.enthaelt("--user-data-dir=/var/folders/") }
-
-    fileprivate var istFerngesteuert: Bool { ["--headless", "--remote-debugging-", "--enable-automation", "headless-shell"].contains { befehl.enthaelt($0) } }
-
     /// Ohne Regex: Der würde für jeden Prozess bei jeder Messung neu übersetzt.
     fileprivate var app: String? {
         var pfad = befehl[...]
@@ -39,13 +60,24 @@ public struct Prozess: Sendable {
 
     private static let systemOrte = ["/System/", "/usr/libexec/", "/usr/sbin/", "/sbin/", "/Library/Apple/", "com.apple."]
     fileprivate var istSystem: Bool { Self.systemOrte.contains { befehl.hasPrefix($0) } }
+    #endif
+
+    /// Hat er keinen Elternprozess mehr, ist der Test weg und sein Browser noch da.
+    fileprivate var hatTestprofil: Bool { befehl.enthaelt(Self.temporaer) }
+
+    fileprivate var istFerngesteuert: Bool { ["--headless", "--remote-debugging-", "--enable-automation", "headless-shell", "headless_shell"].contains { befehl.enthaelt($0) } }
 }
 
 private extension String {
     /// Vergleicht nur Bytes, denn gesucht wird immer ASCII. `contains` ist zu langsam für jeden Prozess bei jeder Messung.
     func enthaelt(_ wort: String) -> Bool {
         var text = self, wort = wort
-        return text.withUTF8 { text in wort.withUTF8 { memmem(text.baseAddress, text.count, $0.baseAddress, $0.count) != nil } }
+        return text.withUTF8 { text in
+            wort.withUTF8 { wort in
+                guard let hier = text.baseAddress, let gesucht = wort.baseAddress else { return false }
+                return memmem(hier, text.count, gesucht, wort.count) != nil
+            }
+        }
     }
 }
 
@@ -94,7 +126,8 @@ public struct Zuordnung {
         // Vorab eintragen: Wiederverwendete PIDs können einen Kreis bilden.
         geerbt.updateValue(nil, forKey: prozess.pid)
         let vomEltern = prozesse[prozess.elternPID].flatMap { suche($0) }
-        let ergebnis: Ergebnis? = if prozess.istGeist {
+        let istVerwaist = prozess.elternPID == 1 || prozesse[prozess.elternPID]?.istUrsprung == true
+        let ergebnis: Ergebnis? = if istVerwaist, prozess.hatTestprofil {
             Ergebnis(gruppe: .geister)
         } else if vomEltern?.gruppe == .geister {
             vomEltern

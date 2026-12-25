@@ -2,6 +2,7 @@ public enum Gruppe: Hashable, Codable, Sendable {
     case geister
     case vorhaben(String)
     case app(String)
+    /// Das Betriebssystem, auch unter Linux. Der Name steht so in gespeicherten Verläufen.
     case macos
     case rest
 
@@ -9,7 +10,7 @@ public enum Gruppe: Hashable, Codable, Sendable {
         switch self {
         case .geister: wort(de: "Geisterbrowser", en: "Ghost browsers")
         case .vorhaben(let name), .app(let name): name
-        case .macos: "macOS"
+        case .macos: System.name
         case .rest: wort(de: "Alles andere", en: "Everything else")
         }
     }

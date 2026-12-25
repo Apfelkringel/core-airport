@@ -2,7 +2,7 @@
 
 ![Programs queue in seven lanes in front of ten check-in desks](Film/bilder/halle.jpg)
 
-When your Mac is slow, this app shows which programs are queueing for the processor. The desks are the CPU cores. The travellers are processes that want to run, with the program's logo as a head and the colour of the project they belong to.
+When your computer is slow, this app shows which programs are queueing for the processor. The desks are the CPU cores. The travellers are processes that want to run, with the program's logo as a head and the colour of the project they belong to.
 
 - There is a lane for each project folder or app that is busy, and one for macOS. When a project is done, its plane takes off and the next biggest one gets the lane.
 - The display in front of each lane shows how many processes are waiting, who they are, and how many of your cores they get. If the lane is full, the last rope shows how many are still behind it.
@@ -11,7 +11,9 @@ When your Mac is slow, this app shows which programs are queueing for the proces
 - Processes with a suitcase 🧳 use at least 0.5 GB of memory. The suitcase grows with the memory.
 - It gets dark outside when it gets dark where you are.
 
-The numbers are measured. Which traveller stands at which desk is staged, because macOS does not reveal that.
+The numbers are measured. Which traveller stands at which desk is staged, because the system does not reveal that.
+
+It runs on macOS and Linux. This page describes the Mac. [What differs on Linux](#linux) is listed below.
 
 ## What you can do with it
 
@@ -60,6 +62,25 @@ This puts two apps into `~/Applications`: Core Airport (English) and Kernflughaf
 | `veroeffentlichen.sh` | puts the version in `VERSION` on GitHub as a release | gh |
 | `Kernflughafen --stand` | prints the current measurement as text | |
 
+## Linux
+
+Built and tested on Fedora 45 with GNOME. Other desktops need GTK 4 and libadwaita.
+
+```sh
+sudo dnf install swift-lang gtk4-devel libadwaita-devel
+git clone https://github.com/Apfelkringel/core-airport.git
+cd core-airport
+./bauen-linux.sh
+```
+
+This puts the app into `~/.local`, and it appears in your app menu. `./bauen-linux.sh /other/folder` puts it somewhere else. To update, run `git pull` and the script again.
+
+- The app speaks German or English, depending on your system language.
+- 🐢 marks the E-cores of Intel processors and the small cores of ARM processors. If all cores are the same, there is no 🐢, and "Send to back" limits a program to a quarter of them.
+- An app is recognized by its entry in the app menu, everything else by the folder it runs in.
+- The film, the menu bar item and the updates from within the app exist only on the Mac.
+- "My apps first" notices that you are away only on GNOME.
+
 ## Code
 
 Names and comments in the code are German.
@@ -67,12 +88,12 @@ Names and comments in the code are German.
 | Folder | Contents |
 | --- | --- |
 | `Sources/Flughafen` | rules without UI: lanes, queues, simulation, names |
-| `Sources/Kernflughafen` | measuring, priorities, window and film |
+| `Sources/Kernflughafen` | measuring and texts, in `Mac` and `Linux` what each system does its own way: window, priorities, film |
 | `Laufwege` | walking paths through the barriers, written in Rattle |
 | `Modelle` | Blender scripts for all images |
 | `Film` | soundtrack in Rattle and the filming script |
 
-`Laufwege` comes with a proof that no path inside a lane crosses a barrier. The built library is included. If you change `laufwege.rt`, the build asks for a new proof and needs a [Rattle](https://github.com/anthropics/rattle) compiler with a macOS target, which the official repository does not include yet.
+`Laufwege` comes with a proof that no path inside a lane crosses a barrier. The built library is included. If you change `laufwege.rt`, the build asks for a new proof and needs a [Rattle](https://github.com/anthropics/rattle) compiler with a macOS target, which the official repository does not include yet. On Linux, a table with the values from the proven library takes its place.
 
 ## License
 

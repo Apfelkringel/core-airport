@@ -1,4 +1,3 @@
-import AppKit
 import Flughafen
 
 /// Macht aus Ordnernamen lesbare Titel: „baue-mir-eine-website-mit“ wird „Website“, „baeckerei“ wird „Bäckerei“, „ios-app“ wird „iOS app“.
@@ -30,24 +29,12 @@ enum Titel {
         while worte.count > 1, vorspann.contains(worte[0]) { worte.removeFirst() }
         while worte.count > 1, nachspann.contains(worte[worte.count - 1]) { worte.removeLast() }
         guard !worte.isEmpty else { return ordner }
-        worte = worte.map(schreibe)
+        worte = worte.map { abkuerzungen.contains($0) ? $0.uppercased() : Rechtschreibung.berichtige($0) }
         if worte[0] == worte[0].lowercased() { worte[0] = worte[0].prefix(1).uppercased() + worte[0].dropFirst() }
         return worte.joined(separator: " ")
     }
 
-    private static func schreibe(_ wort: String) -> String {
-        if abkuerzungen.contains(wort) { return wort.uppercased() }
-        let pruefung = NSSpellChecker.shared, bereich = NSRange(location: 0, length: wort.utf16.count)
-        let istRichtig = ["de", "en"].contains {
-            pruefung.checkSpelling(of: wort, startingAt: 0, language: $0, wrap: false, inSpellDocumentWithTag: 0, wordCount: nil).location == NSNotFound
-        }
-        if istRichtig { return wort }
-        return ["en", "de"].flatMap { pruefung.guesses(forWordRange: bereich, in: wort, language: $0, inSpellDocumentWithTag: 0) ?? [] }
-            .filter { eingeebnet($0) == wort }
-            .max { $0.count(where: \.isUppercase) < $1.count(where: \.isUppercase) } ?? wort
-    }
-
-    private static func eingeebnet(_ wort: String) -> String {
+    static func eingeebnet(_ wort: String) -> String {
         [("ä", "ae"), ("ö", "oe"), ("ü", "ue"), ("ß", "ss")].reduce(wort.lowercased()) { $0.replacing($1.0, with: $1.1) }
     }
 }

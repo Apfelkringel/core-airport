@@ -12,20 +12,6 @@ struct Spalte: View {
         let rueckblick: Date?
     }
 
-    private func inhalt(_ posten: Posten, _ groesster: Double) -> Inhalt {
-        let gruppe = posten.id.gruppe == leitstand.gewaehlt || posten.id.gruppe.titel == posten.id.programm.titel ? nil : posten.id.gruppe.titel
-        let herkunft = [gruppe, posten.id.ort.map(Titel.von)].compactMap(\.self).joined(separator: " / ")
-        let wert = switch leitstand.mass {
-        case _ where leitstand.rueckblick != nil: leitstand.wert(posten).alsZahl
-        case .heute: posten.heute.alsRechenzeit
-        case _ where posten.exemplare == 0: wort(de: "beendet", en: "ended")
-        case .speicher: posten.speicherGB.alsGB
-        case .kerne: posten.kerne >= 0.05 ? posten.kerne.alsKerne : posten.wollenRechnen > 0 ? wort(de: "wartet", en: "waiting") : wort(de: "ruht", en: "idle")
-        }
-        return Inhalt(id: posten.id, herkunft: herkunft.isEmpty ? nil : herkunft, wert: wert, anteil: (leitstand.wert(posten) / groesster * 150).rounded() / 150,
-                      bahn: leitstand.bahn(posten.id.gruppe), stehtHinten: posten.stehtHinten, hatKoffer: posten.hatKoffer, wirdErwartet: leitstand.wirdErwartet(posten.id))
-    }
-
     private func blaettern(_ richtung: Int, _ name: String, _ zeichen: String) -> some View {
         let nachbar = leitstand.nachbar(richtung)
         return Button { leitstand.blickeZurueck(auf: nachbar) } label: {
@@ -88,9 +74,8 @@ struct Spalte: View {
             ScrollViewReader { rolle in
                 ScrollView {
                     LazyVStack(spacing: 4) {
-                        let groesster = max(liste.map(leitstand.wert).max() ?? 0, 0.01)
-                        ForEach(liste) { posten in
-                            Zeile(inhalt: inhalt(posten, groesster), istOffen: leitstand.aufgeklappt == posten.id, leitstand: leitstand).equatable()
+                        ForEach(leitstand.inhalte(liste)) { inhalt in
+                            Zeile(inhalt: inhalt, istOffen: leitstand.aufgeklappt == inhalt.id, leitstand: leitstand).equatable()
                                 // Bewegt wird die Zeile als Ganzes. Sonst blendet SwiftUI jede Zahl darin mit über.
                                 .transaction { $0.animation = nil }
                                 .geometryGroup()
@@ -112,18 +97,6 @@ struct Spalte: View {
         .environment(\.colorScheme, .dark)
         .onContinuousHover { if case .active = $0 { leitstand.zeigerInListeBewegt = .now } }
     }
-}
-
-/// Alles, was eine Zeile zeigt. Bleibt es gleich, zeichnet SwiftUI sie nicht neu.
-private struct Inhalt: Equatable {
-    let id: Posten.ID
-    let herkunft: String?
-    let wert: String
-    let anteil: Double
-    let bahn: Int
-    let stehtHinten: Bool
-    let hatKoffer: Bool
-    let wirdErwartet: Bool
 }
 
 private struct Zeile: View, Equatable {
@@ -178,14 +151,7 @@ private struct Einzelheiten: View {
     var body: some View {
         let posten = leitstand.posten(id)
         HStack(spacing: 10) {
-            if posten.exemplare == 0 {
-                Text(wort(de: "läuft nicht mehr", en: "no longer running"))
-            } else {
-                Text("\(posten.exemplare) ×")
-                Text(leitstand.mass == .kerne ? posten.speicherGB.alsGB : posten.kerne.alsKerne)
-                if let seit = posten.seit { Text(seit.alsDauer) }
-                if leitstand.mass != .heute, posten.heute >= 60 { Text(wort(de: "heute \(posten.heute.alsRechenzeit)", en: "\(posten.heute.alsRechenzeit) today")) }
-            }
+            ForEach(leitstand.angaben(posten), id: \.self) { Text($0) }
         }
         .font(.system(size: 11.5)).foregroundStyle(Color.nebensache).lineLimit(1).minimumScaleFactor(0.8).padding(.leading, 38)
         let ordner = posten.ordner.flatMap { $0 == "/" ? nil : $0 }
@@ -225,32 +191,6 @@ private struct Einzelheiten: View {
                 Toggle(wort(de: "Auch nach einem Neustart", en: "After a restart too"), isOn: Binding { leitstand.bleibtHinten(posten) } set: { leitstand.lass(posten, dauerhaftHinten: $0) })
                     .toggleStyle(.checkbox).font(.system(size: 12)).padding(.leading, 38)
             }
-        }
-    }
-}
-
-private extension String {
-    /// Die letzten zwei Ordner sagen, wo man ist: „…/laden/kasse“.
-    var alsKurzerPfad: String {
-        let pfad = (self as NSString).abbreviatingWithTildeInPath, teile = pfad.split(separator: "/")
-        return teile.count > 3 ? "…/" + teile.suffix(2).joined(separator: "/") : pfad
-    }
-}
-
-extension Double {
-    var alsGB: String { self < 0.95 ? "\(Int((self * 1024).rounded())) MB" : "\(alsZahl) GB" }
-
-    var alsRechenzeit: String { self < 3600 ? wort(de: "\(Int((self / 60).rounded())) Min.", en: "\(Int((self / 60).rounded())) min") : "\((self / 3600).alsZahl) \(wort(de: "Std.", en: "h"))" }
-}
-
-private extension Date {
-    var alsDauer: String {
-        let minuten = Int(-timeIntervalSinceNow / 60)
-        return switch minuten {
-        case ..<1: wort(de: "gerade gestartet", en: "just started")
-        case ..<120: wort(de: "seit \(minuten) Min.", en: "for \(minuten) min")
-        case ..<2880: wort(de: "seit \(minuten / 60) Std.", en: "for \(minuten / 60) h")
-        default: wort(de: "seit \(minuten / 1440) Tagen", en: "for \(minuten / 1440) days")
         }
     }
 }

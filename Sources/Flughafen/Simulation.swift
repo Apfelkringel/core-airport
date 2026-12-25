@@ -1,4 +1,7 @@
+#if canImport(CoreGraphics)
 import CoreGraphics
+#endif
+import Foundation
 
 /// Gemessen sind die Zahl der Prozesse je Programm, die Rechenzeit je Bahn und die Auslastung je Kern.
 /// Wer wann an welchem Schalter steht, ist nachgestellt. In Wirklichkeit wechseln Prozesse viel zu schnell zum Zusehen.

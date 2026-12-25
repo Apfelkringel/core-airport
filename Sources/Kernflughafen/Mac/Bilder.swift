@@ -80,14 +80,6 @@ extension NSImage {
 }
 
 extension Ansage {
-    var text: String {
-        switch self {
-        case .nochmal: wort(de: "nochmal", en: "again")
-        case .fertig: wort(de: "fertig", en: "done")
-        case .pause: wort(de: "Pause", en: "break")
-        }
-    }
-
     var farbe: NSColor {
         switch self {
         case .nochmal: .white
@@ -99,14 +91,8 @@ extension Ansage {
     var schrift: NSColor { self == .nochmal ? Farben.tinte : .white }
 }
 
-enum Farben {
-    static let gelb = hex(0xFFC92E)
-    static let tinte = hex(0x23262B)
-
+extension Farben {
     static func hex(_ wert: UInt32) -> NSColor {
         NSColor(srgbRed: Double(wert >> 16 & 0xFF) / 255, green: Double(wert >> 8 & 0xFF) / 255, blue: Double(wert & 0xFF) / 255, alpha: 1)
     }
-
-    /// Je Bahn von links nach rechts, passend zu den Figuren aus `Modelle/reisende.py`.
-    static let bahnen = [0x9A93EE, 0x5BA3EA, 0xEE9DB9, 0x43BE93, 0xEF9F27, 0xE9706F, 0xB3B3B3].map(hex)
 }

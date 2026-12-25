@@ -51,6 +51,8 @@ final class HallenAnsicht: NSView {
 
     override var isFlipped: Bool { true }
 
+    func zeigeHand(_ an: Bool) { (an ? NSCursor.pointingHand : .arrow).set() }
+
     var istZuSehen: Bool { window?.occlusionState.contains(.visible) ?? false }
 
     func ansichtspunkt(_ stelle: CGPoint) -> CGPoint {

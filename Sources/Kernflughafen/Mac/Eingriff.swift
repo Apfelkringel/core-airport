@@ -47,7 +47,9 @@ extension Ausweis {
 
     var gilt: Bool { Ausweis(pid: Int(pid)) == self }
 
-    struct Verbrauch {
+    var beginn: Date { Date(timeIntervalSince1970: Double(start) / 1_000_000) }
+
+    private struct Verbrauch {
         let speicherGB: Double
         let kinderzeit: Double
     }
@@ -58,7 +60,7 @@ extension Ausweis {
         return Double(basis.numer) / Double(basis.denom) / 1_000_000_000
     }()
 
-    static func verbrauch(_ pid: pid_t) -> Verbrauch? {
+    private static func verbrauch(_ pid: pid_t) -> Verbrauch? {
         var info = rusage_info_v4()
         let ergebnis = withUnsafeMutablePointer(to: &info) {
             $0.withMemoryRebound(to: rusage_info_t?.self, capacity: 1) { proc_pid_rusage(pid, RUSAGE_INFO_V4, $0) }
@@ -66,6 +68,8 @@ extension Ausweis {
         return ergebnis == 0 ? Verbrauch(speicherGB: Double(info.ri_phys_footprint) / 1_073_741_824,
                                          kinderzeit: Double(info.ri_child_user_time + info.ri_child_system_time) * sekundenJeTakt) : nil
     }
+
+    var speicherGB: Double? { Self.verbrauch(pid)?.speicherGB }
 
     static func kinderzeiten() -> [Int: Double] {
         allePIDs().reduce(into: [:]) { $0[Int($1)] = verbrauch($1)?.kinderzeit }
