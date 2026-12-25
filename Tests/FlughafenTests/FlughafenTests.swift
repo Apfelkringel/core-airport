@@ -439,8 +439,8 @@ func ordnerSagtWoranGearbeitetWird(pfad: String, vorhaben: String?, auftrag: Str
 @Test func werVorgelassenWirdVererbtKeineBremse() async throws {
     let shell = Process(), eingabe = Pipe(), ausgabe = Pipe()
     shell.executableURL = URL(filePath: "/bin/sh")
-    // Je Eingabezeile ein Kind, das seinen Elternprozess verliert.
-    shell.arguments = ["-c", "echo bereit; while read x; do (sleep 300 >/dev/null 2>&1 & echo $!); done"]
+    // Je Eingabezeile ein Kind, das seinen Elternprozess verliert. Alle schlafen länger, als der Test auf einem überlasteten Mac dauert.
+    shell.arguments = ["-c", "echo bereit; while read x; do (sleep 3600 >/dev/null 2>&1 & echo $!); done"]
     shell.standardInput = eingabe
     shell.standardOutput = ausgabe
     try shell.run()
@@ -452,7 +452,7 @@ func ordnerSagtWoranGearbeitetWird(pfad: String, vorhaben: String?, auftrag: Str
     }
     let fremder = Process()
     fremder.executableURL = URL(filePath: "/bin/sleep")
-    fremder.arguments = ["300"]
+    fremder.arguments = ["3600"]
     try fremder.run()
     let fremdGebremster = try #require(Ausweis(pid: Int(fremder.processIdentifier)))
     fremdGebremster.stelle(hinten: true)
@@ -483,7 +483,7 @@ func ordnerSagtWoranGearbeitetWird(pfad: String, vorhaben: String?, auftrag: Str
     auftrag.eigene.forEach { $0.stelle(hinten: false) }
     _ = await messung.messen()
     #expect(Ausweis.gebremste().isSuperset(of: auftrag.eigene), "Eine verlorene Bremse stellt die nächste Messung nach")
-    _ = try launchctl("submit", "-l", dienst, "--", "/bin/sleep", "300")
+    _ = try launchctl("submit", "-l", dienst, "--", "/bin/sleep", "3600")
     let spaeter = try #require(Int(launchctl("list").split(separator: "\n").first { $0.hasSuffix(dienst) }?.split(separator: "\t").first ?? "").flatMap { Ausweis(pid: $0) })
     // launchd startet erst einen Vermittler, der sich in das Programm verwandelt. Eine Bremse davor ginge verloren.
     while try launchctl("print", "gui/\(getuid())/\(dienst)").contains("state = running") == false { try await Task.sleep(for: .milliseconds(50)) }
