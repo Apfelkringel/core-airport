@@ -1,3 +1,5 @@
+import Darwin
+
 public struct Prozess: Sendable {
     public let pid: Int
     public let elternPID: Int
@@ -21,22 +23,30 @@ public struct Prozess: Sendable {
     }
 
     /// Ein Testprofil im Temp-Ordner ohne Elternprozess: Der Test ist weg, sein Browser noch da.
-    fileprivate var istGeist: Bool { elternPID == 1 && befehl.contains("--user-data-dir=/var/folders/") }
+    fileprivate var istGeist: Bool { elternPID == 1 && befehl.enthaelt("--user-data-dir=/var/folders/") }
 
-    fileprivate var istFerngesteuert: Bool { ["--headless", "--remote-debugging-", "--enable-automation", "headless-shell"].contains { befehl.contains($0) } }
+    fileprivate var istFerngesteuert: Bool { ["--headless", "--remote-debugging-", "--enable-automation", "headless-shell"].contains { befehl.enthaelt($0) } }
 
     /// Ohne Regex: Der würde für jeden Prozess bei jeder Messung neu übersetzt.
     fileprivate var app: String? {
         var pfad = befehl[...]
         if pfad.hasPrefix("/Users/") { pfad = pfad.dropFirst(7).drop { $0 != "/" } }
         // Wer Apps auf ein anderes Laufwerk auslagert, legt sie meist in „Applications“ oder „apps“.
-        guard let anfang = ["/Applications/", "/apps/"].lazy.compactMap({ pfad.firstRange(of: $0) }).first, pfad.hasPrefix("/Applications/") || pfad.hasPrefix("/Volumes/") else { return nil }
+        guard pfad.hasPrefix("/Applications/") || pfad.hasPrefix("/Volumes/"), let anfang = ["/Applications/", "/apps/"].lazy.compactMap({ pfad.firstRange(of: $0) }).first else { return nil }
         let ordner = pfad[anfang.upperBound...].split(separator: "/", omittingEmptySubsequences: false).dropLast()
         return ordner.first { $0.hasSuffix(".app") }.map { String($0.dropLast(4)) }
     }
 
     private static let systemOrte = ["/System/", "/usr/libexec/", "/usr/sbin/", "/sbin/", "/Library/Apple/", "com.apple."]
     fileprivate var istSystem: Bool { Self.systemOrte.contains { befehl.hasPrefix($0) } }
+}
+
+private extension String {
+    /// Vergleicht nur Bytes, denn gesucht wird immer ASCII. `contains` ist zu langsam für jeden Prozess bei jeder Messung.
+    func enthaelt(_ wort: String) -> Bool {
+        var text = self, wort = wort
+        return text.withUTF8 { text in wort.withUTF8 { memmem(text.baseAddress, text.count, $0.baseAddress, $0.count) != nil } }
+    }
 }
 
 public struct Zuordnung {
@@ -62,7 +72,7 @@ public struct Zuordnung {
 
     /// Hilfsprozesse eines Browsers verraten nicht, ob ihn ein Mensch oder ein Programm bedient. Das weiß nur der Hauptprozess.
     func istFerngesteuert(_ prozess: Prozess) -> Bool {
-        prozess.istFerngesteuert || prozess.befehl.contains(" --type=") && prozesse[prozess.elternPID]?.istFerngesteuert == true
+        prozess.istFerngesteuert || prozess.befehl.enthaelt(" --type=") && prozesse[prozess.elternPID]?.istFerngesteuert == true
     }
 
     public func programm(_ prozess: Prozess) -> Programm? {

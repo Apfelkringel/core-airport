@@ -11,6 +11,7 @@ actor Messung {
     private var vorher: Zaehler?
     private var zeitbuch = Zeitbuch()
     private var programme: [String: Programm] = [:]
+    private var orte: [String: Arbeitsort?] = [:]
     private var vorhaben = Vorhabenliste()
     private var anordnungen: Set<Posten.ID> = []
     private var bilanz = Tagesbilanz(um: .now)
@@ -42,7 +43,7 @@ actor Messung {
         let dauer = neu.uhrzeit - alt.uhrzeit
         guard dauer > 0, dauer < Self.laengsterAbschnitt else { return nil }
         let ordner = ausweise.compactMapValues(\.arbeitsordner)
-        var orte = ordner.compactMapValues { Arbeitsort($0, home: NSHomeDirectory()) }
+        var orte = ordner.compactMapValues(arbeitsort)
         vorhaben.vereinheitliche(&orte)
         var zuordnung = Zuordnung(prozesse, orte: orte, programme: prozesse.compactMapValues { programm($0.pid) })
         // Wer schon wieder weg ist, hat keinen Namen mehr. Seine Zeit steht bei dem, der ihn gestartet hat.
@@ -202,6 +203,15 @@ actor Messung {
         verbuende = Set((UserDefaults.standard.stringArray(forKey: Self.herkunft) ?? []).compactMap(UInt64.init))
         loese(Set(gebliebene))
         merkeHinten()
+    }
+
+    /// Fast alle Ordner sind bei jeder Messung dieselben, und einen Pfad zu deuten dauert lange.
+    private func arbeitsort(_ pfad: String) -> Arbeitsort? {
+        if let schon = orte[pfad] { return schon }
+        if orte.count >= 1000 { orte = [:] }
+        let neu = Arbeitsort(pfad, home: NSHomeDirectory())
+        orte[pfad] = .some(neu)
+        return neu
     }
 
     private func programm(_ pid: Int) -> Programm? {
