@@ -131,12 +131,8 @@ private struct Zeile: View, Equatable {
             if istOffen { Einzelheiten(id: inhalt.id, leitstand: leitstand) }
         }
         .padding(8)
-        .background(alignment: .leading) {
-            let farbe = Color(nsColor: Farben.bahnen[inhalt.bahn])
-            LinearGradient(colors: [farbe.opacity(0.18), farbe.opacity(0.42)], startPoint: .leading, endPoint: .trailing)
-                .overlay(alignment: .trailing) { farbe.frame(width: 2) }
-                .frame(width: (Spalte.breite - 2 * Spalte.rand) * inhalt.anteil)
-                .opacity(inhalt.anteil > 0 ? 1 : 0)
+        .background(alignment: .bottomLeading) {
+            Color(nsColor: Farben.bahnen[inhalt.bahn]).frame(width: (Spalte.breite - 2 * Spalte.rand) * inhalt.anteil, height: 3)
         }
         .background(Color.white.opacity(istOffen ? 0.1 : 0.045))
         .clipShape(.rect(cornerRadius: 10))

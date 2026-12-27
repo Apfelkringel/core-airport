@@ -85,12 +85,6 @@ struct Leinwand {
         gtk_snapshot_append_fill(aufnahme, fertig, GSK_FILL_RULE_WINDING, &farbe)
     }
 
-    func verlauf(_ rahmen: CGRect, von: Farbe, bis: Farbe, senkrecht: Bool = false) {
-        var stufen = [GskColorStop(offset: 0, color: von), GskColorStop(offset: 1, color: bis)], flaeche = rahmen.graphene
-        var beginn = rahmen.origin.graphene, ende = CGPoint(x: senkrecht ? rahmen.minX : rahmen.maxX, y: senkrecht ? rahmen.maxY : rahmen.minY).graphene
-        gtk_snapshot_append_linear_gradient(aufnahme, &flaeche, &beginn, &ende, &stufen, 2)
-    }
-
     func ausschnitt(_ rahmen: CGRect, ecken: Double = 0, _ male: () -> Void) {
         var flaeche = rahmen.graphene
         if ecken > 0 {

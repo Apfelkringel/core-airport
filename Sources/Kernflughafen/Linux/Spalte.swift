@@ -227,10 +227,7 @@ private final class Zeile {
     private func male(_ leinwand: Leinwand, _ groesse: CGSize) {
         guard let inhalt else { return }
         leinwand.flaeche(CGRect(origin: .zero, size: groesse), Farben.weiss.deckend(einzelheiten == nil ? 0.045 : 0.1))
-        guard inhalt.anteil > 0 else { return }
-        let farbe = Farben.bahnen[inhalt.bahn], balken = CGRect(x: 0, y: 0, width: groesse.width * inhalt.anteil, height: groesse.height)
-        leinwand.verlauf(balken, von: farbe.deckend(0.18), bis: farbe.deckend(0.42))
-        leinwand.flaeche(CGRect(x: balken.maxX - 2, y: 0, width: 2, height: balken.height), farbe)
+        leinwand.flaeche(CGRect(x: 0, y: groesse.height - 3, width: groesse.width * inhalt.anteil, height: 3), Farben.bahnen[inhalt.bahn])
     }
 }
 
