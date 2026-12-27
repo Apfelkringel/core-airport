@@ -82,7 +82,7 @@ struct Spalte: View {
                         }
                     }
                     .padding(.horizontal, Self.rand).padding(.bottom, 12)
-                    .animation(wenigerBewegung ? nil : .smooth(duration: 0.4), value: liste.map(\.id))
+                    .animation(wenigerBewegung || leitstand.istGeradeAufgetaucht ? nil : .smooth(duration: 0.4), value: liste.map(\.id))
                 }
                 // Eine andere Auswahl ist eine andere Liste. Sie beginnt oben, statt dass alle Zeilen durcheinanderlaufen.
                 .id(Auswahl(gruppe: leitstand.gewaehlt, mass: leitstand.mass, rueckblick: leitstand.rueckblick?.beginn))

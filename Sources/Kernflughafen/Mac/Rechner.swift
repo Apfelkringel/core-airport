@@ -26,6 +26,7 @@ struct Rechner {
     private let tafel = Prozesstafel()
     private var steckbriefe: [Int: Steckbrief] = [:]
     private var programme: [String: Programm] = [:]
+    private var eltern: [Int: Int] = [:]
     private var runde = 0
 
     /// Eltern laufen länger als ihre Kinder und kommen vor ihnen an die Reihe. Damit sind auch die Zeiten der Kinder zuerst gelesen, siehe `Zeitbuch`.
@@ -34,10 +35,14 @@ struct Rechner {
         let alle = tafel.alle().sorted { $0.start < $1.start }
         var neue: [Int: Steckbrief] = [:], prozesse: [Int: Prozess] = [:], ausweise: [Int: Ausweis] = [:], kinderzeiten: [Int: Double] = [:]
         var fremde: [Prozesstafel.Eintrag] = []
+        // Endet ein Kind, wächst die Kinderzeit des Elternprozesses, auch wenn der selbst nichts tut.
+        let frueher = eltern
+        eltern = Dictionary(alle.map { (Int($0.pid), $0.elternPID) }) { $1 }
+        let verlassene = Set(frueher.filter { eltern[$0.key] == nil }.values)
         for eintrag in alle {
             let pid = Int(eintrag.pid)
             guard !eintrag.istBeendet else {
-                prozesse[pid] = Prozess(pid: pid, elternPID: eintrag.elternPID, willRechnen: false, istBeendet: true, rechenzeit: 0, speicherGB: 0, befehl: Befehl(""))
+                prozesse[pid] = Self.beendet(eintrag)
                 continue
             }
             guard eintrag.istEigener, let zaehler = tafel.zaehler(eintrag.pid) else {
@@ -46,7 +51,7 @@ struct Rechner {
             }
             // Wer seit dem letzten Mal nicht gerechnet hat, kann auch nichts geändert haben. Reihum wird trotzdem nachgesehen.
             let istDran = runde % 16 == pid % 16
-            if let schon = steckbriefe[pid], schon.start == eintrag.start, schon.takte == zaehler.takte, schon.istFest, !istDran {
+            if let schon = steckbriefe[pid], schon.start == eintrag.start, schon.takte == zaehler.takte, schon.istFest, !istDran, !verlassene.contains(pid) {
                 neue[pid] = schon
             } else {
                 guard var steckbrief = steckbrief(eintrag, erneut: istDran, befehl: { [tafel] in tafel.befehl(eintrag.pid) }) else { continue }
@@ -66,11 +71,20 @@ struct Rechner {
 
         // Fremde alle zugleich nachlesen, denn schon ein einziger Befehl macht die ganze Auskunft teurer.
         let sindDran = runde % 16 == 0
-        let mitBefehl = sindDran || fremde.contains { steckbriefe[Int($0.pid)].map { !$0.istFest } ?? true }
+        let mitBefehl = sindDran || fremde.contains { fremder in
+            guard let schon = steckbriefe[Int(fremder.pid)] else { return true }
+            return !schon.istFest || schon.fassung != tafel.fassung(fremder.pid)
+        }
         guard let auskunft = Self.frage(nach: fremde.map(\.pid), mitBefehl: mitBefehl) else { return nil }
         for eintrag in fremde {
             let pid = Int(eintrag.pid)
-            guard let fremder = auskunft[eintrag.pid], let steckbrief = steckbrief(eintrag, erneut: sindDran, befehl: { fremder.befehl }) else { continue }
+            guard let fremder = auskunft[eintrag.pid] else { continue }
+            // Zwischen der Liste und dieser Auskunft kann einer enden, auch ein eigener.
+            guard !fremder.istBeendet else {
+                prozesse[pid] = Self.beendet(eintrag)
+                continue
+            }
+            guard let steckbrief = steckbrief(eintrag, erneut: sindDran, befehl: { fremder.befehl }) else { continue }
             neue[pid] = steckbrief
             prozesse[pid] = Prozess(pid: pid, elternPID: eintrag.elternPID, willRechnen: fremder.willRechnen, istBeendet: false,
                                     rechenzeit: fremder.rechenzeit, speicherGB: fremder.speicherGB, befehl: steckbrief.befehl)
@@ -79,14 +93,19 @@ struct Rechner {
         return Aufnahme(prozesse: prozesse, ausweise: ausweise, kinderzeiten: kinderzeiten)
     }
 
+    private static func beendet(_ eintrag: Prozesstafel.Eintrag) -> Prozess {
+        Prozess(pid: Int(eintrag.pid), elternPID: eintrag.elternPID, willRechnen: false, istBeendet: true, rechenzeit: 0, speicherGB: 0, befehl: Befehl(""))
+    }
+
     func programm(_ prozess: Prozess) -> Programm? { steckbriefe[prozess.pid]?.programm }
     func arbeitsordner(_ ausweis: Ausweis) -> String? { steckbriefe[Int(ausweis.pid)]?.arbeitsordner }
 
     private mutating func steckbrief(_ eintrag: Prozesstafel.Eintrag, erneut: Bool, befehl: () -> String?) -> Steckbrief? {
         guard let fassung = tafel.fassung(eintrag.pid) else { return nil }
         if let schon = steckbriefe[Int(eintrag.pid)], schon.fassung == fassung, schon.istFest, !erneut { return schon }
-        return Steckbrief(start: eintrag.start, fassung: fassung, befehl: Befehl(befehl() ?? ""), programm: tafel.pfad(eintrag.pid).map { programm(pfad: $0) },
-                          istFest: Ausweis.jetzt > eintrag.start + 5_000_000)
+        let befehl = befehl()
+        return Steckbrief(start: eintrag.start, fassung: fassung, befehl: Befehl(befehl ?? ""), programm: tafel.pfad(eintrag.pid).map { programm(pfad: $0) },
+                          istFest: befehl != nil && Ausweis.jetzt > eintrag.start + 5_000_000)
     }
 
     private mutating func programm(pfad: String) -> Programm {
@@ -98,7 +117,7 @@ struct Rechner {
     }
 
     private struct Fremder {
-        let willRechnen: Bool
+        let willRechnen: Bool, istBeendet: Bool
         let rechenzeit: Double
         let speicherGB: Double
         let befehl: String?
@@ -120,7 +139,7 @@ struct Rechner {
             let felder = String(decoding: zeile, as: UTF8.self).split(separator: " ", maxSplits: 4)
             guard felder.count >= 4, let pid = pid_t(felder[0]) else { return }
             let zeit = felder[2].split(separator: ":").reduce(0) { $0 * 60 + (Double($1) ?? 0) }
-            fremde[pid] = Fremder(willRechnen: felder[1].hasPrefix("R"), rechenzeit: zeit,
+            fremde[pid] = Fremder(willRechnen: felder[1].hasPrefix("R"), istBeendet: felder[1].hasPrefix("Z"), rechenzeit: zeit,
                                   speicherGB: (Double(felder[3]) ?? 0) / 1_048_576, befehl: felder.count > 4 ? String(felder[4]) : nil)
         }
         return fremde.isEmpty ? nil : fremde

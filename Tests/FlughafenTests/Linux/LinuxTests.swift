@@ -116,7 +116,7 @@ func ordnerSagtWoranGearbeitetWird(pfad: String, vorhaben: String?, auftrag: Str
     #expect(selbst.rechenzeit - vorher >= 0.2 && selbst.speicherGB > 0.001 && selbst.elternPID == Int(getppid()))
     let ausweis = try #require(aufnahme.ausweise[ich])
     #expect(ausweis.gilt && abs(ausweis.beginn.timeIntervalSinceNow) < 86_400)
-    #expect(ausweis.arbeitsordner == FileManager.default.currentDirectoryPath)
+    #expect(rechner.arbeitsordner(ausweis) == FileManager.default.currentDirectoryPath)
 }
 
 @Test func werVorgelassenWirdVererbtKeineBremse() async throws {

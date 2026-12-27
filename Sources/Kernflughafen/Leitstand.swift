@@ -86,6 +86,8 @@ final class Leitstand {
     @ObservationIgnored private(set) var simulation = Simulation()
     @ObservationIgnored private(set) var gemessenUm = Date.now
     @ObservationIgnored private var zuSehenSeit = Date.now
+    /// Was sich hinter anderen Fenstern geändert hat, steht beim Auftauchen gleich richtig da, statt vor aller Augen umzuziehen.
+    var istGeradeAufgetaucht: Bool { zuSehenSeit.timeIntervalSinceNow > -1 }
     @ObservationIgnored private var brauchtVorlauf = false
     @ObservationIgnored private var verlaufGesichert = Date.now
     @ObservationIgnored private var stauwache = Stauwache()
@@ -121,10 +123,7 @@ final class Leitstand {
         }
     }
 
-    func zeigeNeues() {
-        hatNeues = false
-        ausgabe += 1
-    }
+    func zeigeNeues() { ausgabe += 1 }
 
     /// Der Film stellt die App um. Das soll die Einstellungen der echten nicht ändern.
     private func sichere(_ wert: Bool, _ name: String) {
@@ -333,7 +332,7 @@ final class Leitstand {
         let stautSichNeu = stauwache.merke(wartende, kerne: neu.auslastung.count, um: zeit)
         regelePlatz()
         if stautSichNeu { beiStau(wartende, neu.auslastung.count) }
-        hatNeues = true
+        hatNeues = neuBeginnen || istVerdeckt
         if neuBeginnen {
             laufeVor()
         } else if istVerdeckt {
@@ -347,6 +346,7 @@ final class Leitstand {
     /// Damit schon jemand an den Schaltern steht, wenn das Fenster nach vorn kommt.
     private func laufeVor() {
         brauchtVorlauf = false
+        halle.tageslicht = Tageslicht(um: .now)
         for _ in 0..<200 { simulation.weiter(um: 0.05) }
         halle.zeige(simulation)
         beschrifte(um: gemessenUm)
@@ -383,9 +383,13 @@ final class Leitstand {
             werte.anzeige = neu
             hatNeues = true
         }
-        if hatNeues, siehtJemandZu { zeigeNeues() }
-        // Ob 39 oder 40 anstehen, ist das Neuzeichnen nicht wert.
-        let abweichung = abs(neu.wollenRechnen - imMenueschild), geduld = abweichung * 5 > imMenueschild ? 10.0 : 60
+        if hatNeues, siehtJemandZu {
+            hatNeues = false
+            zeigeNeues()
+        }
+        // Ob 39 oder 40 anstehen, ist das Neuzeichnen nicht wert. Ob es überhaupt einen Stau gibt, schon.
+        let kerne = ProcessInfo.processInfo.activeProcessorCount, kippt = (neu.wollenRechnen > kerne) != (imMenueschild > kerne)
+        let abweichung = abs(neu.wollenRechnen - imMenueschild), geduld = kippt || abweichung * 5 > imMenueschild ? 10.0 : 60
         if abweichung > 0, jetzt.timeIntervalSince(menueschildSeit) > geduld {
             imMenueschild = neu.wollenRechnen
             menueschildSeit = jetzt
