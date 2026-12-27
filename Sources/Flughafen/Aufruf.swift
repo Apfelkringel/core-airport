@@ -42,14 +42,15 @@ struct Aufruf: Sendable {
     }
 
     private enum Art {
-        case python, node, bun, deno, andere
+        case python, node, bun, deno, ruby, andere
 
         var hatUnterbefehle: Bool { self == .bun || self == .deno }
         var codeschalter: Set<Substring> {
             switch self {
             case .python: ["-c"]
             case .node, .bun: ["-e", "-p", "--eval", "--print"]
-            case .deno, .andere: ["-e", "-r"]
+            case .deno, .ruby: ["-e"]
+            case .andere: ["-e", "-r"]
             }
         }
         var schalterMitWert: Set<Substring> {
@@ -57,6 +58,7 @@ struct Aufruf: Sendable {
             case .python: ["-W", "-X"]
             case .node, .bun: ["-r", "--require", "--import", "--loader", "--experimental-loader", "-C", "--conditions"]
             case .deno: ["-c", "--config"]
+            case .ruby: ["-r", "-I"]
             case .andere: ["-cp", "-classpath", "--class-path", "-p", "--module-path", "-I"]
             }
         }
@@ -70,7 +72,8 @@ struct Aufruf: Sendable {
         case "node": .node
         case "bun": .bun
         case "deno": .deno
-        case "ruby", "php", "java": .andere
+        case "ruby": .ruby
+        case "php", "java": .andere
         default: nil
         }
     }

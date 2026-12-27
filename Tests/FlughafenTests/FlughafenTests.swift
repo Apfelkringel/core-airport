@@ -163,6 +163,15 @@ func skripteHeissenNachDemWasSieTun(befehl: String, name: String, skript: String
     #expect(zuordnung.programm(prozesse[52]!) == Programm(pfad: "/x/\(interpreter)"))
 }
 
+@Test(arguments: [
+    ("ruby -r json worker.rb", "worker"), ("ruby -rjson worker.rb", "worker"), ("ruby -e geheim.rb", nil),
+    ("deno run -r server.ts", "server"), ("deno run --reload server.ts", "server"), ("deno run -e geheim.ts", nil),
+    ("php -r geheim.php", nil), ("php seite.php", "seite"),
+] as [(String, String?)])
+func jederInterpreterHatEigeneSchalter(befehl: String, skript: String?) {
+    #expect(Aufruf(befehl)?.name == skript)
+}
+
 @Test func bahnenEntstehenUndVerschwinden() {
     var halle = Zuschauer()
     func miss(_ verbrauch: [Gruppe: Double], runden: Int) -> [Gruppe?] {
