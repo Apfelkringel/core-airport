@@ -11,19 +11,85 @@ struct Aufnahme {
 }
 
 struct Rechner {
-    private var programme: [String: Programm] = [:]
-
-    func nimmAuf() -> Aufnahme? {
-        let kinderzeiten = Ausweis.kinderzeiten()
-        guard let prozesse = Self.alleProzesse() else { return nil }
-        return Aufnahme(prozesse: prozesse, ausweise: prozesse.keys.reduce(into: [:]) { $0[$1] = Ausweis(pid: $1) }, kinderzeiten: kinderzeiten)
+    /// Was sich an einem Prozess selten ändert. Das alles jedes Mal neu zu lesen, kostete ein Vielfaches.
+    private struct Steckbrief {
+        let start: UInt64, fassung: Int32
+        let befehl: Befehl
+        let programm: Programm?
+        /// Kurz nach dem Start geben sich manche Prozesse noch einen anderen Namen.
+        let istFest: Bool
+        var takte: UInt64 = 0
+        var verbrauch: Prozesstafel.Verbrauch?
+        var arbeitsordner: String?
     }
 
-    mutating func programm(_ prozess: Prozess) -> Programm? {
-        var puffer = [UInt8](repeating: 0, count: 4 * Int(MAXPATHLEN))
-        let laenge = proc_pidpath(pid_t(prozess.pid), &puffer, UInt32(puffer.count))
-        guard laenge > 0 else { return nil }
-        let pfad = String(decoding: puffer.prefix(Int(laenge)), as: UTF8.self)
+    private let tafel = Prozesstafel()
+    private var steckbriefe: [Int: Steckbrief] = [:]
+    private var programme: [String: Programm] = [:]
+    private var runde = 0
+
+    /// Eltern laufen länger als ihre Kinder und kommen vor ihnen an die Reihe. Damit sind auch die Zeiten der Kinder zuerst gelesen, siehe `Zeitbuch`.
+    mutating func nimmAuf() -> Aufnahme? {
+        runde += 1
+        let alle = tafel.alle().sorted { $0.start < $1.start }
+        var neue: [Int: Steckbrief] = [:], prozesse: [Int: Prozess] = [:], ausweise: [Int: Ausweis] = [:], kinderzeiten: [Int: Double] = [:]
+        var fremde: [Prozesstafel.Eintrag] = []
+        for eintrag in alle {
+            let pid = Int(eintrag.pid)
+            guard !eintrag.istBeendet else {
+                prozesse[pid] = Prozess(pid: pid, elternPID: eintrag.elternPID, willRechnen: false, istBeendet: true, rechenzeit: 0, speicherGB: 0, befehl: Befehl(""))
+                continue
+            }
+            guard eintrag.istEigener, let zaehler = tafel.zaehler(eintrag.pid) else {
+                fremde.append(eintrag)
+                continue
+            }
+            // Wer seit dem letzten Mal nicht gerechnet hat, kann auch nichts geändert haben. Reihum wird trotzdem nachgesehen.
+            let istDran = runde % 16 == pid % 16
+            if let schon = steckbriefe[pid], schon.start == eintrag.start, schon.takte == zaehler.takte, schon.istFest, !istDran {
+                neue[pid] = schon
+            } else {
+                guard var steckbrief = steckbrief(eintrag, erneut: istDran, befehl: { [tafel] in tafel.befehl(eintrag.pid) }) else { continue }
+                steckbrief.takte = zaehler.takte
+                steckbrief.verbrauch = tafel.verbrauch(eintrag.pid)
+                steckbrief.arbeitsordner = tafel.arbeitsordner(eintrag.pid)
+                neue[pid] = steckbrief
+            }
+            let steckbrief = neue[pid]!
+            // Der Faden, der hier gerade zählt, zählt nicht mit.
+            let rechnende = zaehler.rechnendeFaeden - (eintrag.pid == getpid() ? 1 : 0)
+            prozesse[pid] = Prozess(pid: pid, elternPID: eintrag.elternPID, willRechnen: rechnende > 0 && !eintrag.istAngehalten, istBeendet: false,
+                                    rechenzeit: Double(zaehler.takte) * Prozesstafel.sekundenJeTakt, speicherGB: steckbrief.verbrauch?.speicherGB ?? 0, befehl: steckbrief.befehl)
+            ausweise[pid] = Ausweis(pid: eintrag.pid, start: eintrag.start)
+            kinderzeiten[pid] = steckbrief.verbrauch?.kinderzeit
+        }
+
+        // Fremde alle zugleich nachlesen, denn schon ein einziger Befehl macht die ganze Auskunft teurer.
+        let sindDran = runde % 16 == 0
+        let mitBefehl = sindDran || fremde.contains { steckbriefe[Int($0.pid)].map { !$0.istFest } ?? true }
+        guard let auskunft = Self.frage(nach: fremde.map(\.pid), mitBefehl: mitBefehl) else { return nil }
+        for eintrag in fremde {
+            let pid = Int(eintrag.pid)
+            guard let fremder = auskunft[eintrag.pid], let steckbrief = steckbrief(eintrag, erneut: sindDran, befehl: { fremder.befehl }) else { continue }
+            neue[pid] = steckbrief
+            prozesse[pid] = Prozess(pid: pid, elternPID: eintrag.elternPID, willRechnen: fremder.willRechnen, istBeendet: false,
+                                    rechenzeit: fremder.rechenzeit, speicherGB: fremder.speicherGB, befehl: steckbrief.befehl)
+        }
+        steckbriefe = neue
+        return Aufnahme(prozesse: prozesse, ausweise: ausweise, kinderzeiten: kinderzeiten)
+    }
+
+    func programm(_ prozess: Prozess) -> Programm? { steckbriefe[prozess.pid]?.programm }
+    func arbeitsordner(_ ausweis: Ausweis) -> String? { steckbriefe[Int(ausweis.pid)]?.arbeitsordner }
+
+    private mutating func steckbrief(_ eintrag: Prozesstafel.Eintrag, erneut: Bool, befehl: () -> String?) -> Steckbrief? {
+        guard let fassung = tafel.fassung(eintrag.pid) else { return nil }
+        if let schon = steckbriefe[Int(eintrag.pid)], schon.fassung == fassung, schon.istFest, !erneut { return schon }
+        return Steckbrief(start: eintrag.start, fassung: fassung, befehl: Befehl(befehl() ?? ""), programm: tafel.pfad(eintrag.pid).map { programm(pfad: $0) },
+                          istFest: Ausweis.jetzt > eintrag.start + 5_000_000)
+    }
+
+    private mutating func programm(pfad: String) -> Programm {
         if let schon = programme[pfad] { return schon }
         if programme.count >= 1000 { programme = [:] }
         let neu = Programm(pfad: pfad)
@@ -31,11 +97,18 @@ struct Rechner {
         return neu
     }
 
+    private struct Fremder {
+        let willRechnen: Bool
+        let rechenzeit: Double
+        let speicherGB: Double
+        let befehl: String?
+    }
+
     /// `ps` darf als Systemprogramm auch fremde Prozesse lesen, diese App selbst dürfte es nicht.
-    private static func alleProzesse() -> [Int: Prozess]? {
+    private static func frage(nach pids: [pid_t], mitBefehl: Bool) -> [pid_t: Fremder]? {
         let ps = Process(), rohr = Pipe()
         ps.executableURL = URL(filePath: "/bin/ps")
-        ps.arguments = ["axo", "pid=,ppid=,stat=,time=,rss=,command="]
+        ps.arguments = ["-o", "pid=,stat=,time=,rss=" + (mitBefehl ? ",command=" : ""), "-p", pids.map(String.init).joined(separator: ",")]
         ps.environment = ["LC_ALL": "C"]
         ps.standardOutput = rohr
         ps.qualityOfService = .userInitiated
@@ -43,13 +116,14 @@ struct Rechner {
         let ausgabe = rohr.fileHandleForReading.readDataToEndOfFile()
         ps.waitUntilExit()
 
-        var prozesse: [Int: Prozess] = [:]
-        for zeile in ausgabe.split(separator: UInt8(ascii: "\n")) {
-            guard let prozess = Prozess(zeile: String(decoding: zeile, as: UTF8.self)[...]),
-                  prozess.pid != Int(ps.processIdentifier) else { continue }
-            prozesse[prozess.pid] = prozess
+        let fremde = ausgabe.split(separator: UInt8(ascii: "\n")).reduce(into: [pid_t: Fremder]()) { fremde, zeile in
+            let felder = String(decoding: zeile, as: UTF8.self).split(separator: " ", maxSplits: 4)
+            guard felder.count >= 4, let pid = pid_t(felder[0]) else { return }
+            let zeit = felder[2].split(separator: ":").reduce(0) { $0 * 60 + (Double($1) ?? 0) }
+            fremde[pid] = Fremder(willRechnen: felder[1].hasPrefix("R"), rechenzeit: zeit,
+                                  speicherGB: (Double(felder[3]) ?? 0) / 1_048_576, befehl: felder.count > 4 ? String(felder[4]) : nil)
         }
-        return prozesse.isEmpty ? nil : prozesse
+        return fremde.isEmpty ? nil : fremde
     }
 
     /// 1 heißt genug, 2 knapp, 4 kritisch. Danach färbt auch die Aktivitätsanzeige ihren Speicherdruck.

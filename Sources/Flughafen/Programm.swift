@@ -102,14 +102,14 @@ public struct Programm: Hashable, Codable, Sendable {
 
     public init(pfad: String, befehl: String) {
         let programm = Programm(pfad: pfad)
-        self = programm.istInterpreter ? programm.ausfuehrend(befehl) ?? programm : programm
+        self = programm.istInterpreter ? programm.ausfuehrend(Aufruf(befehl)) ?? programm : programm
     }
 
     var istInterpreter: Bool { skript == nil && ["Python", "Node.js", "Bun", "Deno", "Ruby", "PHP", "Java"].contains(name) }
 
     /// Bei Interpretern: dasselbe Logo, aber der Name sagt, was darin läuft. `nil`, wenn die Befehlszeile nichts hergibt.
-    func ausfuehrend(_ befehl: String) -> Programm? {
-        guard let aufruf = Aufruf(befehl) else { return nil }
+    func ausfuehrend(_ aufruf: Aufruf?) -> Programm? {
+        guard let aufruf else { return nil }
         if let aufgabe = aufruf.aufgabe { return Programm(name: aufgabe, logos: logos) }
         if aufruf.istProzesstitel { return nil }
         // Der Runner von GitHub und manche Agenten sind selbst Skripte.

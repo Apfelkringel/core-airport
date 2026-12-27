@@ -9,26 +9,28 @@ import Testing
 let chromeApp = Programm(pfad: "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome")
 let chatApp = Programm(pfad: "/Applications/ChatGPT.app/Contents/MacOS/ChatGPT")
 
-func prozess(_ pid: Int, von elternPID: Int, _ befehl: String) -> Prozess { Prozess(zeile: "\(pid) \(elternPID) R 0:00.10 2048 \(befehl)")! }
+func prozess(_ pid: Int, von elternPID: Int, _ befehl: String) -> Prozess {
+    Prozess(pid: pid, elternPID: elternPID, willRechnen: true, istBeendet: false, rechenzeit: 0.1, speicherGB: 0.002, befehl: Befehl(befehl))
+}
 
 @Test func prozesseLandenBeiIhremVorhaben() throws {
-    let zeilen = [
-        "50 1 S 0:01.00 2048 /Applications/Google Chrome.app/Contents/MacOS/Google Chrome --user-data-dir=/var/folders/x/test",
-        "51 50 R 1:02.50 2048 /Applications/Google Chrome.app/Contents/MacOS/Google Chrome Helper --type=renderer --key=geheim",
-        "60 1 R 0:00.10 2048 /usr/libexec/trustd --agent",
-        "70 1 S 0:00.10 2048 /Applications/T3 Code (Nightly).app/Contents/MacOS/T3 Code (Nightly)",
-        "71 70 R 0:00.10 2048 claude",
-        "72 71 R 0:00.10 2048 /Applications/Google Chrome.app/Contents/MacOS/Google Chrome --headless",
-        "80 1 R 0:00.10 2048 /opt/runner/bin/python3",
-        "90 1 R 0:00.10 2048 /opt/homebrew/bin/redis-server",
-        "73 71 R 0:00.10 2048 /opt/homebrew/bin/node pruefe.mjs",
-        "74 72 R 0:00.10 2048 /Applications/Google Chrome.app/Contents/MacOS/Google Chrome Helper --type=renderer",
-        "91 1 R 0:00.10 2048 /opt/homebrew/bin/python3",
-        "92 1 R 0:00.10 2048 /opt/homebrew/bin/python3",
-        "93 1 R 0:00.10 2048 /Volumes/X/Lager/apps/Google Chrome.app/Contents/MacOS/Google Chrome",
-        "94 93 R 0:00.10 2048 /Volumes/X/Lager/apps/Google Chrome.app/Contents/MacOS/Google Chrome Helper --type=renderer",
+    let laufende = [
+        prozess(50, von: 1, "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome --user-data-dir=/var/folders/x/test"),
+        prozess(51, von: 50, "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome Helper --type=renderer --key=geheim"),
+        prozess(60, von: 1, "/usr/libexec/trustd --agent"),
+        prozess(70, von: 1, "/Applications/T3 Code (Nightly).app/Contents/MacOS/T3 Code (Nightly)"),
+        prozess(71, von: 70, "claude"),
+        prozess(72, von: 71, "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome --headless"),
+        prozess(80, von: 1, "/opt/runner/bin/python3"),
+        prozess(90, von: 1, "/opt/homebrew/bin/redis-server"),
+        prozess(73, von: 71, "/opt/homebrew/bin/node pruefe.mjs"),
+        prozess(74, von: 72, "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome Helper --type=renderer"),
+        prozess(91, von: 1, "/opt/homebrew/bin/python3"),
+        prozess(92, von: 1, "/opt/homebrew/bin/python3"),
+        prozess(93, von: 1, "/Volumes/X/Lager/apps/Google Chrome.app/Contents/MacOS/Google Chrome"),
+        prozess(94, von: 93, "/Volumes/X/Lager/apps/Google Chrome.app/Contents/MacOS/Google Chrome Helper --type=renderer"),
     ]
-    let prozesse = Dictionary(uniqueKeysWithValues: zeilen.compactMap { Prozess(zeile: $0[...]) }.map { ($0.pid, $0) })
+    let prozesse = Dictionary(uniqueKeysWithValues: laufende.map { ($0.pid, $0) })
     var orte = [71: "/Volumes/X/T3-Code-Home/worktrees/laden/kasse", 80: "/Volumes/X/actions-runner-1/_work/Laden-app/Laden-app",
                 73: "/Volumes/X/SDKS/rattle/arbeit-mj6omwqx/absender", 91: "/Volumes/X/SDKS/rattle/arbeit-mj6omwqx/laden/web", 92: "/Volumes/X/SDKS/rattle/arbeit-mj6omwqx/absender"]
         .compactMapValues { Arbeitsort($0, home: "/Users/ich") }
@@ -38,7 +40,6 @@ func prozess(_ pid: Int, von elternPID: Int, _ befehl: String) -> Prozess { Proz
     let erwartet: [Int: Gruppe] = [51: .geister, 60: .macos, 70: .app("T3 Code (Nightly)"), 71: laden, 72: laden, 80: laden, 90: .rest,
                                     73: laden, 74: laden, 91: laden, 92: .vorhaben("rattle"), 93: .app("Google Chrome")]
     for (pid, gruppe) in erwartet { #expect(zuordnung.ergebnis(try #require(prozesse[pid])).gruppe == gruppe, "\(pid)") }
-    #expect(prozesse[51]?.rechenzeit == 62.5)
     for (pid, soll) in [72: true, 74: true, 93: false, 94: false] { #expect(zuordnung.istFerngesteuert(try #require(prozesse[pid])) == soll, "\(pid)") }
 }
 
@@ -100,6 +101,50 @@ func ordnerSagtWoranGearbeitetWird(pfad: String, vorhaben: String?, auftrag: Str
     #expect(try rotanteil() == 0, "Von selbst malt Core Animation die Figur vor das Band")
     halle.ordneNachTiefe()
     #expect(try rotanteil() == 255)
+}
+
+@Test func messungStimmtMitPsUeberein() async throws {
+    let shell = Process(), eingabe = Pipe()
+    shell.executableURL = URL(filePath: "/bin/sh")
+    shell.arguments = ["-c", "read x; i=0; while [ $i -lt 20000 ]; do i=$((i+1)); done; read x; exec /bin/sleep 3600", "zwei\nZeilen", "ä ö"]
+    shell.currentDirectoryURL = URL(filePath: "/usr/share")
+    shell.standardInput = eingabe
+    try shell.run()
+    defer { kill(shell.processIdentifier, SIGKILL) }
+    let pid = Int(shell.processIdentifier)
+    func ps(_ spalte: String, _ pid: Int = pid) throws -> String {
+        let ps = Process(), antwort = Pipe()
+        ps.executableURL = URL(filePath: "/bin/ps")
+        ps.arguments = ["-o", "\(spalte)=", "-p", "\(pid)"]
+        ps.environment = ["LC_ALL": "C"]
+        ps.standardOutput = antwort
+        try ps.run()
+        let zeile = antwort.fileHandleForReading.readDataToEndOfFile()
+        ps.waitUntilExit()
+        return String(decoding: zeile, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+    var rechner = Rechner()
+    func gemessen(_ pid: Int = pid) throws -> Prozess { try #require(rechner.nimmAuf()?.prozesse[pid]) }
+
+    let vorher = try gemessen()
+    #expect(vorher.befehl.text.contains("zwei\\012Zeilen ä ö"))
+    #expect(!vorher.willRechnen, "Wer auf eine Eingabe wartet, steht nicht an")
+    #expect(try rechner.arbeitsordner(#require(Ausweis(pid: pid))) == "/usr/share")
+
+    try eingabe.fileHandleForWriting.write(contentsOf: Data("x\n".utf8))
+    while try ps("stat").hasPrefix("R") || gemessen().rechenzeit == vorher.rechenzeit { try await Task.sleep(for: .milliseconds(50)) }
+    let zeit = try ps("time").split(separator: ":").reduce(0) { $0 * 60 + (Double($1) ?? 0) }
+    #expect(abs(try gemessen().rechenzeit - zeit) < 0.02)
+
+    try eingabe.fileHandleForWriting.write(contentsOf: Data("x\n".utf8))
+    while try ps("comm") != "/bin/sleep" { try await Task.sleep(for: .milliseconds(50)) }
+    #expect(try gemessen().befehl.text == "/bin/sleep 3600", "Ein Prozess kann sich in ein anderes Programm verwandeln")
+    #expect(try rechner.programm(gemessen()) == Programm(pfad: "/bin/sleep"))
+    #expect(try gemessen(1).befehl.text == ps("command", 1), "Fremde Prozesse zählen mit")
+
+    kill(shell.processIdentifier, SIGKILL)
+    shell.waitUntilExit()
+    #expect(rechner.nimmAuf()?.prozesse[pid] == nil)
 }
 
 @Test func werVorgelassenWirdVererbtKeineBremse() async throws {

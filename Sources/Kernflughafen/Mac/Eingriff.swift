@@ -49,39 +49,6 @@ extension Ausweis {
 
     var beginn: Date { Date(timeIntervalSince1970: Double(start) / 1_000_000) }
 
-    private struct Verbrauch {
-        let speicherGB: Double
-        let kinderzeit: Double
-    }
-
-    private static let sekundenJeTakt: Double = {
-        var basis = mach_timebase_info_data_t()
-        mach_timebase_info(&basis)
-        return Double(basis.numer) / Double(basis.denom) / 1_000_000_000
-    }()
-
-    private static func verbrauch(_ pid: pid_t) -> Verbrauch? {
-        var info = rusage_info_v4()
-        let ergebnis = withUnsafeMutablePointer(to: &info) {
-            $0.withMemoryRebound(to: rusage_info_t?.self, capacity: 1) { proc_pid_rusage(pid, RUSAGE_INFO_V4, $0) }
-        }
-        return ergebnis == 0 ? Verbrauch(speicherGB: Double(info.ri_phys_footprint) / 1_073_741_824,
-                                         kinderzeit: Double(info.ri_child_user_time + info.ri_child_system_time) * sekundenJeTakt) : nil
-    }
-
-    var speicherGB: Double? { Self.verbrauch(pid)?.speicherGB }
-
-    static func kinderzeiten() -> [Int: Double] {
-        allePIDs().reduce(into: [:]) { $0[Int($1)] = verbrauch($1)?.kinderzeit }
-    }
-
-    var arbeitsordner: String? {
-        var info = proc_vnodepathinfo()
-        let groesse = Int32(MemoryLayout<proc_vnodepathinfo>.size)
-        guard proc_pidinfo(pid, PROC_PIDVNODEPATHINFO, 0, &info, groesse) == groesse else { return nil }
-        return withUnsafeBytes(of: &info.pvi_cdir.vip_path) { String(decoding: $0.prefix { $0 != 0 }, as: UTF8.self) }
-    }
-
     /// Hinten rechnet ein Prozess nur auf den Sparkernen. Was er danach startet, erbt das.
     func stelle(hinten: Bool) {
         guard gilt else { return }

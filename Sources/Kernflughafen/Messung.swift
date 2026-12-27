@@ -42,7 +42,7 @@ actor Messung {
         let dauer = neu.uhrzeit - alt.uhrzeit
         guard dauer > 0, dauer < Self.laengsterAbschnitt else { return nil }
         let prozesse = aufnahme.prozesse, ausweise = aufnahme.ausweise
-        let ordner = ausweise.compactMapValues(\.arbeitsordner)
+        let ordner = ausweise.compactMapValues { rechner.arbeitsordner($0) }
         var orte = ordner.compactMapValues(arbeitsort)
         vorhaben.vereinheitliche(&orte)
         var zuordnung = Zuordnung(prozesse, orte: orte, programme: prozesse.compactMapValues { rechner.programm($0) })
@@ -62,7 +62,7 @@ actor Messung {
             if ids[prozess.elternPID] != id { eintrag.exemplare += 1 }
             if prozess.willRechnen { eintrag.wollenRechnen += 1 }
             eintrag.kerne += verbrauch[pid, default: 0] / dauer
-            eintrag.speicherGB += ausweis?.speicherGB ?? prozess.speicherGB
+            eintrag.speicherGB += prozess.speicherGB
             if let ausweis, ausweis.pid != getpid() {
                 let start = ausweis.beginn
                 if eintrag.seit.map({ start < $0 }) ?? true {

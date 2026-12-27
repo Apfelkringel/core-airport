@@ -94,7 +94,13 @@ final class HallenAnsicht: NSView {
         // Jedes Bild muss auch der WindowServer neu zusammensetzen. Bei vollen 144 Hz kostete das einen halben Kern.
         takt?.preferredFrameRateRange = CAFrameRateRange(minimum: 24, maximum: 48, preferred: 48)
         takt?.add(to: .main, forMode: .common)
+        NotificationCenter.default.removeObserver(self, name: NSWindow.didChangeOcclusionStateNotification, object: nil)
+        guard let window else { return }
+        NotificationCenter.default.addObserver(self, selector: #selector(ruheVerdeckt), name: NSWindow.didChangeOcclusionStateNotification, object: window)
+        ruheVerdeckt()
     }
+
+    @objc private func ruheVerdeckt() { takt?.isPaused = !istZuSehen }
 
     @objc private func naechstesBild(_ takt: CADisplayLink) { vorJedemBild(takt.targetTimestamp - takt.timestamp) }
 

@@ -24,11 +24,6 @@ extension Ausweis {
     private static let nullpunkt = Date.now.addingTimeInterval(-Rechner.laufzeit)
     var beginn: Date { Self.nullpunkt.addingTimeInterval(Double(start - Self.systemstart) / 1_000_000) }
 
-    var arbeitsordner: String? { Prozessdateien.ziel("/proc/\(pid)/cwd") }
-
-    /// Steht unter Linux schon beim Prozess.
-    var speicherGB: Double? { nil }
-
     /// Alle Prozesse dieses Benutzers, die nur hinten rechnen dürfen, samt denen, die es geerbt haben.
     static func gebremste() -> Set<Ausweis> {
         let dateien = Prozessdateien()

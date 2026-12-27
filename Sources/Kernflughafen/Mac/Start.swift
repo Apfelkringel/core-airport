@@ -92,6 +92,10 @@ final class Betrieb: NSObject, NSApplicationDelegate {
         meldungen.beiPlatzwunsch = { [leitstand] in leitstand.appsZuerst = true }
         meldungen.beiUpdate = { [weak self] in self?.zeigeUpdate() }
         aktualisierung.beiNeuer = { [meldungen] in meldungen.melde($0) }
+        // Bei verdecktem Fenster wäre das Menü sonst so alt wie der letzte Blick darauf.
+        NotificationCenter.default.addObserver(forName: NSMenu.didBeginTrackingNotification, object: nil, queue: .main) { [leitstand] _ in
+            MainActor.assumeIsolated { leitstand.zeigeNeues() }
+        }
         Task { await leitstand.betreibe() }
         Task { await aktualisierung.betreibe() }
     }

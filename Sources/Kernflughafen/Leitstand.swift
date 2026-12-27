@@ -17,15 +17,36 @@ final class Leitstand {
         var machenPlatz: Int?
     }
 
-    private(set) var anzeige = Anzeige()
+    /// Was jede Messung ändert. Die Oberfläche erfährt davon über `ausgabe`, und die wartet, solange niemand hinsieht:
+    /// Ein verdecktes Fenster neu zu zeichnen kostete mehr als alles andere, was die App tut.
+    private struct Messwerte {
+        var anzeige = Anzeige()
+        var stand: Stand?
+        var rangliste = Rangliste()
+        var verlauf = Verlauf()
+        var tagesverlauf = Tagesverlauf()
+        var platzmacher = Platzmacher()
+    }
+    @ObservationIgnored private var werte = Messwerte()
+    @ObservationIgnored private var hatNeues = false
+    private var ausgabe = 0
+    private var gezeigte: Messwerte {
+        _ = ausgabe
+        return werte
+    }
+
+    var anzeige: Anzeige { gezeigte.anzeige }
     /// Die Menüleiste neu zu zeichnen ist teuer, deshalb ändert sich ihre Zahl selten.
     private(set) var imMenueschild = 0
     @ObservationIgnored private var menueschildSeit = Date.distantPast
-    private(set) var stand: Stand?
+    var stand: Stand? { gezeigte.stand }
     var istLive: Bool { stand != nil && anzeige.alter == nil }
-    private(set) var rangliste = Rangliste()
-    var verlauf = Verlauf()
-    var tagesverlauf = Tagesverlauf()
+    private var rangliste: Rangliste { gezeigte.rangliste }
+    var verlauf: Verlauf {
+        get { gezeigte.verlauf }
+        set { werte.verlauf = newValue }
+    }
+    var tagesverlauf: Tagesverlauf { gezeigte.tagesverlauf }
     var zeigtTag = UserDefaults.standard.bool(forKey: "zeigtTag") {
         didSet { sichere(zeigtTag, "zeigtTag") }
     }
@@ -70,7 +91,6 @@ final class Leitstand {
     @ObservationIgnored private var stauwache = Stauwache()
     @ObservationIgnored private var speicherwache = Speicherwache()
     private var fertigwache = Fertigwache()
-    private var platzmacher = Platzmacher()
     /// Der Name in den Einstellungen stammt aus 3.3.
     var appsZuerst = UserDefaults.standard.bool(forKey: "machtVonSelbstPlatz") {
         didSet {
@@ -93,10 +113,17 @@ final class Leitstand {
             appsZuerst = false
         }
         halle.vorJedemBild = { [weak self] dauer in
-            guard let self, istLive, halle.istZuSehen else { return }
+            guard let self, halle.istZuSehen else { return }
+            if hatNeues { beschrifte(um: .now) }
+            guard istLive else { return }
             if brauchtVorlauf { laufeVor() }
             bewege(um: dauer)
         }
+    }
+
+    func zeigeNeues() {
+        hatNeues = false
+        ausgabe += 1
     }
 
     /// Der Film stellt die App um. Das soll die Einstellungen der echten nicht ändern.
@@ -177,7 +204,7 @@ final class Leitstand {
         } else {
             let aufgehoben = posten.reduce(into: Set()) { $0.formUnion($1.anordnungen) }
             dauerhafte.subtract(aufgehoben)
-            platzmacher.nimmAus(aufgehoben.union(posten.map(\.id)))
+            werte.platzmacher.nimmAus(aufgehoben.union(posten.map(\.id)))
             lassVor(aufgehoben)
         }
     }
@@ -193,19 +220,19 @@ final class Leitstand {
     }
 
     private func regelePlatz() {
-        guard let stand, !spieltFilm else { return }
-        if appsZuerst, Platzautomatik.machtPlatz(schon: platzmacher.istAn, istStau: stauwache.istStau, ruhe: Rechner.ruhe) {
-            platzmacher.beginne()
-            let naechste = platzmacher.merke(stand)
+        guard let stand = werte.stand, !spieltFilm else { return }
+        if appsZuerst, Platzautomatik.machtPlatz(schon: werte.platzmacher.istAn, istStau: stauwache.istStau, ruhe: Rechner.ruhe) {
+            werte.platzmacher.beginne()
+            let naechste = werte.platzmacher.merke(stand)
             if !naechste.isEmpty { schicke(naechste) }
-        } else if platzmacher.istAn {
-            lassVor(platzmacher.beende().subtracting(dauerhafte))
+        } else if werte.platzmacher.istAn {
+            lassVor(werte.platzmacher.beende().subtracting(dauerhafte))
         }
     }
 
     /// Die drei häufigsten. Nach Rechenzeit wechselten sie bei jeder Messung.
     var platzMachende: [String] {
-        let anzahl = platzmacher.machenPlatz.reduce(into: [String: Int]()) { $0[$1.programm.titel, default: 0] += 1 }
+        let anzahl = gezeigte.platzmacher.machenPlatz.reduce(into: [String: Int]()) { $0[$1.programm.titel, default: 0] += 1 }
         let namen = anzahl.sorted { ($1.value, $0.key) < ($0.value, $1.key) }.map(\.key)
         return namen.prefix(3) + (namen.count > 3 ? [wort(de: "andere", en: "others")] : [])
     }
@@ -250,9 +277,9 @@ final class Leitstand {
     }
 
     private func ladeVerlauf() {
-        tagesverlauf = UserDefaults.standard.lies("tagesverlauf") ?? tagesverlauf
+        werte.tagesverlauf = UserDefaults.standard.lies("tagesverlauf") ?? werte.tagesverlauf
         guard let alter: Verlauf = UserDefaults.standard.lies("verlauf"), let letzter = alter.punkte.last else { return }
-        verlauf = alter
+        werte.verlauf = alter
         simulation = Simulation(wie: letzter.bahnen.map(\.gruppe))
     }
 
@@ -270,6 +297,7 @@ final class Leitstand {
         defer { ProcessInfo.processInfo.endActivity(betrieb) }
         #endif
         ladeVerlauf()
+        zeigeNeues()
         await messung.beginne(mit: dauerhafte)
         async let messen: Void = miss()
         async let beschriften: Void = beschrifte()
@@ -290,13 +318,13 @@ final class Leitstand {
     }
 
     func uebernimm(_ neu: Stand, um zeit: Date = .now) {
-        let alter = zeit.timeIntervalSince(gemessenUm), neuBeginnen = stand == nil || alter > Verlauf.laengsterAbstand
+        let alter = zeit.timeIntervalSince(gemessenUm), neuBeginnen = werte.stand == nil || alter > Verlauf.laengsterAbstand
         let sekunden = max(2, alter), istVerdeckt = !halle.istZuSehen && !spieltFilm
         simulation.uebernimm(neu, neuBeginnen: neuBeginnen, nach: sekunden, ohneZuschauer: istVerdeckt)
-        rangliste.uebernimm(neu, neuBeginnen: neuBeginnen, haeltStill: zeigerInListeBewegt.timeIntervalSinceNow > -3, nach: sekunden)
-        verlauf.merke(simulation.bahnen.map { ($0.gruppe, $0.wollenRechnen) }, um: zeit)
-        tagesverlauf.merke(neu.posten, um: zeit, nach: sekunden)
-        stand = neu
+        werte.rangliste.uebernimm(neu, neuBeginnen: neuBeginnen, haeltStill: zeigerInListeBewegt.timeIntervalSinceNow > -3, nach: sekunden)
+        werte.verlauf.merke(simulation.bahnen.map { ($0.gruppe, $0.wollenRechnen) }, um: zeit)
+        werte.tagesverlauf.merke(neu.posten, um: zeit, nach: sekunden)
+        werte.stand = neu
         gemessenUm = zeit
         if neuBeginnen { stauwache.unterbrich() }
         speicherwache.merke(neu, um: zeit)
@@ -305,11 +333,14 @@ final class Leitstand {
         let stautSichNeu = stauwache.merke(wartende, kerne: neu.auslastung.count, um: zeit)
         regelePlatz()
         if stautSichNeu { beiStau(wartende, neu.auslastung.count) }
+        hatNeues = true
         if neuBeginnen {
             laufeVor()
         } else if istVerdeckt {
             brauchtVorlauf = true
             beschrifte(um: zeit)
+        } else {
+            zeigeNeues()
         }
     }
 
@@ -336,19 +367,26 @@ final class Leitstand {
     func beschrifte(um jetzt: Date) {
         let alter = jetzt.timeIntervalSince(gemessenUm), haengt = min(alter, jetzt.timeIntervalSince(zuSehenSeit)) > Self.haengtNach
         var neu = Anzeige(alter: haengt || alter > Verlauf.laengsterAbstand ? Int(alter) : nil, haengt: haengt)
-        if stand != nil {
-            halle.beschrifte(simulation)
+        let siehtJemandZu = halle.istZuSehen || spieltFilm
+        if werte.stand != nil {
+            if siehtJemandZu { halle.beschrifte(simulation) }
             neu.wollenRechnen = simulation.bahnen.reduce(0) { $0 + $1.wollenRechnen }
             neu.amMeisten = simulation.amMeisten.flatMap { simulation.bahnen[$0].gruppe }
             if let fresser = speicherwache.fresser {
                 neu.speicherfresser = fresser.gruppe
                 neu.speicher = fresser.speicherGB.alsGB
             }
-            neu.machenPlatz = platzmacher.istAn ? platzmacher.machenPlatz.count : nil
+            neu.machenPlatz = werte.platzmacher.istAn ? werte.platzmacher.machenPlatz.count : nil
             neu.kerne = simulation.amMeisten.map { simulation.bahnen[$0].verbrauch.alsKerne } ?? ""
         }
-        if neu != anzeige { anzeige = neu }
-        if jetzt.timeIntervalSince(menueschildSeit) > 10, imMenueschild != neu.wollenRechnen {
+        if neu != werte.anzeige {
+            werte.anzeige = neu
+            hatNeues = true
+        }
+        if hatNeues, siehtJemandZu { zeigeNeues() }
+        // Ob 39 oder 40 anstehen, ist das Neuzeichnen nicht wert.
+        let abweichung = abs(neu.wollenRechnen - imMenueschild), geduld = abweichung * 5 > imMenueschild ? 10.0 : 60
+        if abweichung > 0, jetzt.timeIntervalSince(menueschildSeit) > geduld {
             imMenueschild = neu.wollenRechnen
             menueschildSeit = jetzt
         }

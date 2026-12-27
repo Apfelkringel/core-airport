@@ -15,7 +15,7 @@ struct Rechner {
         let start: UInt64, kennung: SIMD2<UInt64>
         /// Sekunden seit dem Systemstart.
         let gelesen: Double
-        let befehl: String
+        let befehl: Befehl
         let programm: Programm
         let app: Apps.App?
         let istEigener: Bool, istSystem: Bool, istUrsprung: Bool
@@ -73,6 +73,7 @@ struct Rechner {
     }
 
     func programm(_ prozess: Prozess) -> Programm? { steckbriefe[prozess.pid]?.programm }
+    func arbeitsordner(_ ausweis: Ausweis) -> String? { Prozessdateien.ziel("/proc/\(ausweis.pid)/cwd") }
 
     private static let sitzungen: Set<String> = ["gnome-shell", "plasmashell", "kwin_wayland", "kwin_x11", "cinnamon", "xfce4-session", "sway", "Hyprland", "niri", "labwc"]
 
@@ -100,7 +101,7 @@ struct Rechner {
             if let app { programm = Programm(pfad: pfad, app: (app.name, app.startdatei)) }
         }
         let gruppe = container.map { Apps.App(name: $0, startdatei: "") } ?? ausGruppe ?? app
-        return Steckbrief(start: zustand.start, kennung: zustand.kennung, gelesen: Self.laufzeit, befehl: befehl, programm: programm, app: gruppe, istEigener: istEigener,
+        return Steckbrief(start: zustand.start, kennung: zustand.kennung, gelesen: Self.laufzeit, befehl: Befehl(befehl), programm: programm, app: gruppe, istEigener: istEigener,
                           istSystem: gehoertSystem || gruppe == nil && programm.istSystemdienst,
                           istUrsprung: pid == 1 || zustand.elternPID == 1 && zustand.kurzname == "systemd" || Self.sitzungen.contains(zustand.kurzname))
     }

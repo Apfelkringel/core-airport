@@ -8,12 +8,12 @@ let chromeApp = Programm(pfad: "/opt/google/chrome/chrome", app: ("Google Chrome
 let chatApp = Programm(pfad: "/opt/ChatGPT/chatgpt", app: ("ChatGPT", "/usr/share/applications/chatgpt.desktop"))
 
 func prozess(_ pid: Int, von elternPID: Int, _ befehl: String) -> Prozess {
-    Prozess(pid: pid, elternPID: elternPID, willRechnen: true, istBeendet: false, rechenzeit: 0.1, speicherGB: 0.002, befehl: befehl, app: nil, istSystem: false, istUrsprung: false)
+    Prozess(pid: pid, elternPID: elternPID, willRechnen: true, istBeendet: false, rechenzeit: 0.1, speicherGB: 0.002, befehl: Befehl(befehl), app: nil, istSystem: false, istUrsprung: false)
 }
 
 @Test func prozesseLandenBeiIhremVorhaben() throws {
     func prozess(_ pid: Int, von eltern: Int, _ befehl: String, app: String? = nil, system: Bool = false, ursprung: Bool = false) -> Prozess {
-        Prozess(pid: pid, elternPID: eltern, willRechnen: true, istBeendet: false, rechenzeit: 0, speicherGB: 0, befehl: befehl, app: app, istSystem: system, istUrsprung: ursprung)
+        Prozess(pid: pid, elternPID: eltern, willRechnen: true, istBeendet: false, rechenzeit: 0, speicherGB: 0, befehl: Befehl(befehl), app: app, istSystem: system, istUrsprung: ursprung)
     }
     let programme = [50: chromeApp, 51: chromeApp, 60: Programm(pfad: "/usr/lib/systemd/systemd-journald", istSystem: true), 72: chromeApp]
     let prozesse = Dictionary(uniqueKeysWithValues: [
@@ -28,7 +28,7 @@ func prozess(_ pid: Int, von elternPID: Int, _ befehl: String) -> Prozess {
         prozess(90, von: 2, "/usr/bin/redis-server"),
     ].map { ($0.pid, $0) })
     let orte = [71: "/home/ich/worktrees/laden/kasse", 80: "/home/ich/actions-runner-1/_work/laden/laden"].compactMapValues { Arbeitsort($0, home: "/home/ich") }
-    var zuordnung = Zuordnung(prozesse, orte: orte, programme: prozesse.mapValues { programme[$0.pid] ?? Programm(pfad: String($0.befehl.prefix { $0 != " " })) })
+    var zuordnung = Zuordnung(prozesse, orte: orte, programme: prozesse.mapValues { programme[$0.pid] ?? Programm(pfad: String($0.befehl.text.prefix { $0 != " " })) })
     let erwartet: [Int: Gruppe] = [50: .geister, 60: .macos, 70: agenten, 71: laden, 72: laden, 80: laden, 90: .rest]
     for (pid, gruppe) in erwartet { #expect(zuordnung.ergebnis(try #require(prozesse[pid])).gruppe == gruppe, "\(pid)") }
 }

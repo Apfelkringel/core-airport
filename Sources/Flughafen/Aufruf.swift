@@ -1,6 +1,6 @@
 /// Bei Python oder Node.js sagt erst die Befehlszeile, was läuft. Dort können auch Schlüssel stehen,
 /// deshalb wird daraus nur der Name eines Skripts, Moduls oder Pakets gelesen, nie ein anderes Argument.
-struct Aufruf {
+struct Aufruf: Sendable {
     let name: String
     private let angaben: ArraySlice<Substring>
     /// Selbst gesetzte Prozesstitel dürfen alles enthalten. Sie zählen nur, wenn die Tabelle sie kennt.
